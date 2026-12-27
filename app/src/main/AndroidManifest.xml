@@ -91,6 +91,7 @@
                 <data android:mimeType="application/x-javascript" />
                 <data android:mimeType="application/ecmascript" />
                 <data android:mimeType="application/typescript" />
+                <data android:mimeType="text/x-javascript" />
                 <data android:mimeType="application/x-python-code" />
                 <data android:mimeType="application/x-sh" />
                 <data android:mimeType="application/x-yaml" />

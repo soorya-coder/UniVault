@@ -208,9 +208,10 @@ class MainActivity : ComponentActivity() {
             val ext = FileTypeResolver.extractExtension(name)
             val category = FileTypeResolver.resolveCategory(ext, mime)
 
-            // Pre-stage a temp copy for single files while temporary read URI permission is guaranteed active
+            // Pre-stage a temp copy while temporary read URI permission is guaranteed active
             var effectiveUri = uri
             runCatching {
+                storage.previewCacheDir.mkdirs()
                 val safeName = FileTypeResolver.sanitizeFileName(name)
                 val staged = java.io.File(storage.previewCacheDir, "shared_${Integer.toHexString(uri.toString().hashCode())}_$safeName")
                 if (!staged.exists() || staged.length() == 0L) {
@@ -283,12 +284,23 @@ private fun UniVaultRoot(
     )
     val showMiniPlayer = currentRoute != NavRoutes.MUSIC_PLAYER && currentRoute != NavRoutes.VIDEO_PLAYER
 
-    fun openDeviceUriSmart(uriString: String, mimeType: String, displayName: String) {
+    fun openDeviceUriSmart(
+        uriString: String,
+        mimeType: String,
+        displayName: String,
+        popUpFromImport: Boolean = false
+    ) {
         val ext = FileTypeResolver.extractExtension(displayName)
+        val navOptions: androidx.navigation.NavOptionsBuilder.() -> Unit = {
+            if (popUpFromImport) {
+                popUpTo(NavRoutes.IMPORT) { inclusive = true }
+            }
+            launchSingleTop = true
+        }
         when {
             mimeType.startsWith("video/") || ext in FileTypeResolver.videoExtensions -> {
                 MediaSessionHolder.setSingleVideo(Uri.parse(uriString), displayName, mimeType)
-                navController.navigate(NavRoutes.VIDEO_PLAYER)
+                navController.navigate(NavRoutes.VIDEO_PLAYER, navOptions)
             }
             mimeType.startsWith("audio/") || ext in FileTypeResolver.audioExtensions -> {
                 MediaSessionHolder.playSingleTrack(
@@ -298,22 +310,30 @@ private fun UniVaultRoot(
                         mimeType = mimeType.ifBlank { "audio/*" }
                     )
                 )
-                navController.navigate(NavRoutes.MUSIC_PLAYER)
+                navController.navigate(NavRoutes.MUSIC_PLAYER, navOptions)
             }
             mimeType.startsWith("image/") || ext in FileTypeResolver.imageExtensions -> {
                 MediaSessionHolder.setSinglePhoto(Uri.parse(uriString))
-                navController.navigate(NavRoutes.PHOTO_VIEWER)
+                navController.navigate(NavRoutes.PHOTO_VIEWER, navOptions)
             }
             else -> {
-                navController.navigate(NavRoutes.uriViewer(uriString))
+                navController.navigate(NavRoutes.uriViewer(uriString), navOptions)
             }
         }
     }
 
-    LaunchedEffect(pendingIntentSeq) {
+    LaunchedEffect(pendingIntentSeq, navController) {
         if (pendingIntentSeq > 0 && pendingImportFiles.isNotEmpty()) {
-            // Brief yield guarantees NavHost graph is ready on cold starts
-            kotlinx.coroutines.yield()
+            // Wait until NavHost has attached its graph on cold starts
+            var ready = false
+            repeat(20) {
+                if (runCatching { navController.graph.id }.isSuccess) {
+                    ready = true
+                    return@repeat
+                }
+                kotlinx.coroutines.delay(30L)
+            }
+            if (!ready) return@LaunchedEffect
             if (pendingOpenImmediately && pendingImportFiles.size == 1) {
                 val item = pendingImportFiles.first()
                 onClearPendingImport()
@@ -569,11 +589,11 @@ private fun UniVaultRoot(
                     },
                     onOpenWithoutImport = { sharedItem ->
                         onClearPendingImport()
-                        navController.popBackStack()
                         openDeviceUriSmart(
-                            sharedItem.sourceUri.toString(),
-                            sharedItem.mimeType,
-                            sharedItem.editableName
+                            uriString = sharedItem.sourceUri.toString(),
+                            mimeType = sharedItem.mimeType,
+                            displayName = sharedItem.editableName,
+                            popUpFromImport = true
                         )
                     },
                     onImportComplete = { savedIds, targetFolderId ->
@@ -626,9 +646,9 @@ private fun UniVaultRoot(
                 route = NavRoutes.URI_VIEWER,
                 arguments = listOf(navArgument("uri") { type = NavType.StringType })
             ) { entry ->
-                val encoded = entry.arguments?.getString("uri") ?: ""
+                val decodedUri = entry.arguments?.getString("uri") ?: ""
                 UriDocumentViewerScreen(
-                    uriString = Uri.decode(encoded),
+                    uriString = decodedUri,
                     mediaRepository = container.mediaRepository,
                     vaultRepository = container.repository,
                     settingsRepository = container.settingsRepository,
