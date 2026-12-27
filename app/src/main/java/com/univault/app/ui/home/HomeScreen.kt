@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,7 +82,8 @@ fun HomeScreen(
     onOpenVideos: () -> Unit,
     onOpenPhotoViewer: () -> Unit,
     onOpenVideoPlayer: () -> Unit,
-    onImportPicker: () -> Unit
+    onImportPicker: () -> Unit,
+    onOpenMore: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val stats by repository.observeStorageStats().collectAsStateWithLifecycle(
@@ -105,7 +107,7 @@ fun HomeScreen(
                     Column {
                         Text("UniVault", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            "Files · Docs · Gallery · Media Player",
+                            "Files · Docs · Music · Gallery · Video",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -114,6 +116,9 @@ fun HomeScreen(
                 actions = {
                     IconButton(onClick = onImportPicker) {
                         Icon(Icons.Rounded.Add, contentDescription = "Import file")
+                    }
+                    IconButton(onClick = onOpenMore) {
+                        Icon(androidx.compose.material.icons.Icons.Rounded.Settings, contentDescription = "More & Settings")
                     }
                 }
             )

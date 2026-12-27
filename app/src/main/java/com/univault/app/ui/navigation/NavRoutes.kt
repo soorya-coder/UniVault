@@ -4,12 +4,12 @@ import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -22,15 +22,17 @@ enum class BottomNavDestination(
 ) {
     HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     FILES("files", "Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
+    MUSIC("music", "Music", Icons.Rounded.MusicNote, Icons.Outlined.MusicNote),
     PHOTOS("photos", "Photos", Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary),
-    VIDEOS("videos", "Videos", Icons.Rounded.VideoLibrary, Icons.Outlined.VideoLibrary),
-    MORE("more", "More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz)
+    VIDEOS("videos", "Videos", Icons.Rounded.VideoLibrary, Icons.Outlined.VideoLibrary)
 }
 
 object NavRoutes {
     const val HOME = "home"
     const val FILES = "files"
     const val FILES_WITH_FOLDER = "files?folderId={folderId}"
+    const val MUSIC = "music"
+    const val MUSIC_PLAYER = "music_player"
     const val PHOTOS = "photos"
     const val VIDEOS = "videos"
     const val MORE = "more"

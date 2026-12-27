@@ -10,6 +10,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -34,6 +37,7 @@ import com.univault.app.data.local.prefs.UserSettings
 import com.univault.app.data.media.MediaIndexWorker
 import com.univault.app.data.media.MediaPermissionHelper
 import com.univault.app.data.player.MediaSessionHolder
+import com.univault.app.data.player.PlayableMedia
 import com.univault.app.domain.model.FileCategory
 import com.univault.app.domain.model.IncomingSharedFile
 import com.univault.app.domain.util.FileTypeResolver
@@ -44,6 +48,9 @@ import com.univault.app.ui.files.FilesScreen
 import com.univault.app.ui.home.HomeScreen
 import com.univault.app.ui.importshare.ImportScreen
 import com.univault.app.ui.more.MoreScreen
+import com.univault.app.ui.music.MiniMusicPlayerBar
+import com.univault.app.ui.music.MusicPlayerScreen
+import com.univault.app.ui.music.MusicScreen
 import com.univault.app.ui.navigation.BottomNavDestination
 import com.univault.app.ui.navigation.NavRoutes
 import com.univault.app.ui.photos.PhotoViewerScreen
@@ -51,6 +58,7 @@ import com.univault.app.ui.photos.PhotosScreen
 import com.univault.app.ui.search.SearchScreen
 import com.univault.app.ui.settings.SettingsScreen
 import com.univault.app.ui.theme.UniVaultTheme
+import com.univault.app.ui.video.FloatingPopupVideoOverlay
 import com.univault.app.ui.video.VideoPlayerScreen
 import com.univault.app.ui.video.VideosScreen
 import com.univault.app.ui.viewer.UnifiedViewerScreen
@@ -234,10 +242,11 @@ private fun UniVaultRoot(
         NavRoutes.HOME,
         NavRoutes.FILES,
         NavRoutes.FILES_WITH_FOLDER,
+        NavRoutes.MUSIC,
         NavRoutes.PHOTOS,
-        NavRoutes.VIDEOS,
-        NavRoutes.MORE
+        NavRoutes.VIDEOS
     )
+    val showMiniPlayer = currentRoute != NavRoutes.MUSIC_PLAYER && currentRoute != NavRoutes.VIDEO_PLAYER
 
     fun openDeviceUriSmart(uriString: String, mimeType: String, displayName: String) {
         val ext = FileTypeResolver.extractExtension(displayName)
@@ -245,6 +254,16 @@ private fun UniVaultRoot(
             mimeType.startsWith("video/") || ext in FileTypeResolver.videoExtensions -> {
                 MediaSessionHolder.setSingleVideo(Uri.parse(uriString), displayName, mimeType)
                 navController.navigate(NavRoutes.VIDEO_PLAYER)
+            }
+            mimeType.startsWith("audio/") || ext in FileTypeResolver.audioExtensions -> {
+                MediaSessionHolder.playSingleTrack(
+                    PlayableMedia(
+                        uriString = uriString,
+                        title = displayName.substringBeforeLast('.'),
+                        mimeType = mimeType.ifBlank { "audio/*" }
+                    )
+                )
+                navController.navigate(NavRoutes.MUSIC_PLAYER)
             }
             mimeType.startsWith("image/") || ext in FileTypeResolver.imageExtensions -> {
                 MediaSessionHolder.setSinglePhoto(Uri.parse(uriString))
@@ -256,100 +275,123 @@ private fun UniVaultRoot(
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    BottomNavDestination.entries.forEach { dest ->
-                        val selected = currentRoute == dest.route ||
-                            (dest == BottomNavDestination.FILES && currentRoute == NavRoutes.FILES_WITH_FOLDER)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(dest.route) {
-                                    popUpTo(NavRoutes.HOME) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = dest.label
-                                )
-                            },
-                            label = { Text(dest.label) }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                Column {
+                    if (showMiniPlayer) {
+                        MiniMusicPlayerBar(
+                            onExpand = { navController.navigate(NavRoutes.MUSIC_PLAYER) }
                         )
+                    }
+                    if (showBottomBar) {
+                        NavigationBar {
+                            BottomNavDestination.entries.forEach { dest ->
+                                val selected = currentRoute == dest.route ||
+                                    (dest == BottomNavDestination.FILES && currentRoute == NavRoutes.FILES_WITH_FOLDER)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        navController.navigate(dest.route) {
+                                            popUpTo(NavRoutes.HOME) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = { Text(dest.label) }
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = NavRoutes.HOME,
-            modifier = Modifier.padding(innerPadding)
-        ) {
-            composable(NavRoutes.HOME) {
-                HomeScreen(
-                    repository = container.repository,
-                    mediaRepository = container.mediaRepository,
-                    onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
-                    onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
-                    onOpenFolder = { folderId -> navController.navigate(NavRoutes.filesInFolder(folderId)) },
-                    onOpenCategory = { cat -> navController.navigate(NavRoutes.categoryDetail(cat.name)) },
-                    onOpenPhotos = { navController.navigate(NavRoutes.PHOTOS) },
-                    onOpenVideos = { navController.navigate(NavRoutes.VIDEOS) },
-                    onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) },
-                    onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) },
-                    onImportPicker = {
-                        importTargetFolderForPicker = settings.defaultImportFolderId
-                        safPickerLauncher.launch(arrayOf("*/*"))
-                    }
-                )
-            }
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = NavRoutes.HOME,
+                modifier = Modifier.padding(innerPadding)
+            ) {
+                composable(NavRoutes.HOME) {
+                    HomeScreen(
+                        repository = container.repository,
+                        mediaRepository = container.mediaRepository,
+                        onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
+                        onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
+                        onOpenFolder = { folderId -> navController.navigate(NavRoutes.filesInFolder(folderId)) },
+                        onOpenCategory = { cat -> navController.navigate(NavRoutes.categoryDetail(cat.name)) },
+                        onOpenPhotos = { navController.navigate(NavRoutes.PHOTOS) },
+                        onOpenVideos = { navController.navigate(NavRoutes.VIDEOS) },
+                        onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) },
+                        onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) },
+                        onImportPicker = {
+                            importTargetFolderForPicker = settings.defaultImportFolderId
+                            safPickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        onOpenMore = { navController.navigate(NavRoutes.MORE) }
+                    )
+                }
 
-            composable(
-                route = NavRoutes.FILES_WITH_FOLDER,
-                arguments = listOf(navArgument("folderId") {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                })
-            ) { entry ->
-                val rawId = entry.arguments?.getLong("folderId") ?: -1L
-                val initialFolder = rawId.takeIf { it > 0L }
-                FilesScreen(
-                    repository = container.repository,
-                    settingsRepository = container.settingsRepository,
-                    mediaRepository = container.mediaRepository,
-                    safRepository = container.safRepository,
-                    initialFolderId = initialFolder,
-                    onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
-                    onOpenDeviceFile = { uri, mime, name -> openDeviceUriSmart(uri, mime, name) },
-                    onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
-                    onImportPicker = { folderId ->
-                        importTargetFolderForPicker = folderId
-                        safPickerLauncher.launch(arrayOf("*/*"))
-                    }
-                )
-            }
+                composable(
+                    route = NavRoutes.FILES_WITH_FOLDER,
+                    arguments = listOf(navArgument("folderId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    })
+                ) { entry ->
+                    val rawId = entry.arguments?.getLong("folderId") ?: -1L
+                    val initialFolder = rawId.takeIf { it > 0L }
+                    FilesScreen(
+                        repository = container.repository,
+                        settingsRepository = container.settingsRepository,
+                        mediaRepository = container.mediaRepository,
+                        safRepository = container.safRepository,
+                        initialFolderId = initialFolder,
+                        onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
+                        onOpenDeviceFile = { uri, mime, name -> openDeviceUriSmart(uri, mime, name) },
+                        onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
+                        onImportPicker = { folderId ->
+                            importTargetFolderForPicker = folderId
+                            safPickerLauncher.launch(arrayOf("*/*"))
+                        }
+                    )
+                }
 
-            composable(NavRoutes.PHOTOS) {
-                PhotosScreen(
-                    mediaRepository = container.mediaRepository,
-                    onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) }
-                )
-            }
+                composable(NavRoutes.MUSIC) {
+                    MusicScreen(
+                        mediaRepository = container.mediaRepository,
+                        onOpenMusicPlayer = { navController.navigate(NavRoutes.MUSIC_PLAYER) }
+                    )
+                }
 
-            composable(NavRoutes.VIDEOS) {
-                VideosScreen(
-                    mediaRepository = container.mediaRepository,
-                    onOpenPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
-                )
-            }
+                composable(NavRoutes.MUSIC_PLAYER) {
+                    MusicPlayerScreen(
+                        mediaRepository = container.mediaRepository,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
 
-            composable(NavRoutes.MORE) {
-                MoreScreen(
+                composable(NavRoutes.PHOTOS) {
+                    PhotosScreen(
+                        mediaRepository = container.mediaRepository,
+                        onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) }
+                    )
+                }
+
+                composable(NavRoutes.VIDEOS) {
+                    VideosScreen(
+                        mediaRepository = container.mediaRepository,
+                        onOpenPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
+                    )
+                }
+
+                composable(NavRoutes.MORE) {
+                    MoreScreen(
                     mediaRepository = container.mediaRepository,
                     safRepository = container.safRepository,
                     onOpenCategories = { navController.navigate(NavRoutes.CATEGORIES) },
@@ -479,6 +521,12 @@ private fun UniVaultRoot(
                 )
             }
         }
+        }
+
+        // In-app draggable, resizable floating Popup Video Player
+        FloatingPopupVideoOverlay(
+            onExpandToFullScreen = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
+        )
     }
 }
 

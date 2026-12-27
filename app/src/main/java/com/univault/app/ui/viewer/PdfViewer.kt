@@ -51,54 +51,96 @@ fun PdfViewer(
     initialPage: Int,
     onPageChanged: (Int) -> Unit
 ) {
-    var renderer by remember(file.absolutePath) { mutableStateOf<PdfRenderer?>(null) }
-    var pfd by remember(file.absolutePath) { mutableStateOf<ParcelFileDescriptor?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var currentPage by remember(file.absolutePath) { mutableIntStateOf(initialPage.coerceAtLeast(0)) }
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
-
-    DisposableEffect(file.absolutePath) {
-        runCatching {
-            val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val r = PdfRenderer(fd)
-            pfd = fd
-            renderer = r
-            pageCount = r.pageCount
-            if (currentPage >= pageCount && pageCount > 0) currentPage = pageCount - 1
-        }.onFailure {
-            errorMsg = "Could not open PDF (file may be corrupted or password-protected): ${it.message}"
-            isLoading = false
-        }
-        onDispose {
-            runCatching { renderer?.close() }
-            runCatching { pfd?.close() }
+    val pdfLock = remember(file.absolutePath) { Any() }
+    val stateHolder = remember(file.absolutePath) {
+        object {
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            @Volatile var isClosed = false
         }
     }
 
-    LaunchedEffect(renderer, currentPage) {
-        val r = renderer ?: return@LaunchedEffect
-        if (pageCount <= 0) return@LaunchedEffect
-        isLoading = true
-        onPageChanged(currentPage)
-        withContext(Dispatchers.IO) {
+    var pageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var currentPage by remember(file.absolutePath) { mutableIntStateOf(initialPage.coerceAtLeast(0)) }
+    var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    var errorMsg by remember(file.absolutePath) { mutableStateOf<String?>(null) }
+    var isLoading by remember(file.absolutePath) { mutableStateOf(true) }
+    var scale by remember(file.absolutePath) { mutableFloatStateOf(1f) }
+    var offsetX by remember(file.absolutePath) { mutableFloatStateOf(0f) }
+    var offsetY by remember(file.absolutePath) { mutableFloatStateOf(0f) }
+    var ready by remember(file.absolutePath) { mutableStateOf(false) }
+
+    DisposableEffect(file.absolutePath) {
+        stateHolder.isClosed = false
+        var initFailed = false
+        synchronized(pdfLock) {
             runCatching {
-                val page = r.openPage(currentPage.coerceIn(0, pageCount - 1))
-                val targetWidth = 1440
-                val targetHeight = (targetWidth.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-                val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(android.graphics.Color.WHITE)
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                page.close()
-                bitmap = bmp
+                val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                val r = PdfRenderer(fd)
+                stateHolder.pfd = fd
+                stateHolder.renderer = r
+                pageCount = r.pageCount
+                if (currentPage >= pageCount && pageCount > 0) currentPage = pageCount - 1
+                ready = true
             }.onFailure {
-                errorMsg = it.message
+                initFailed = true
+                errorMsg = "Could not open PDF (file may be corrupted or password-protected): ${it.message}"
+                isLoading = false
             }
-            isLoading = false
+        }
+        onDispose {
+            // Execute close on background thread under the same lock so an active render always finishes and closes its page first
+            Thread {
+                synchronized(pdfLock) {
+                    stateHolder.isClosed = true
+                    runCatching { stateHolder.renderer?.close() }
+                    runCatching { stateHolder.pfd?.close() }
+                    stateHolder.renderer = null
+                    stateHolder.pfd = null
+                }
+            }.start()
+            if (initFailed) ready = false
+        }
+    }
+
+    LaunchedEffect(ready, currentPage) {
+        if (!ready || pageCount <= 0) return@LaunchedEffect
+        isLoading = true
+        errorMsg = null
+        val targetIndex = currentPage.coerceIn(0, pageCount - 1)
+        onPageChanged(targetIndex)
+        withContext(Dispatchers.IO) {
+            var renderedBmp: Bitmap? = null
+            var renderError: String? = null
+            synchronized(pdfLock) {
+                if (stateHolder.isClosed) return@synchronized
+                val r = stateHolder.renderer ?: return@synchronized
+                var page: PdfRenderer.Page? = null
+                try {
+                    page = r.openPage(targetIndex)
+                    val targetWidth = 1440
+                    val targetHeight = (targetWidth.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    renderedBmp = bmp
+                } catch (t: Throwable) {
+                    renderError = t.message ?: "Failed to render PDF page"
+                } finally {
+                    try {
+                        page?.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            if (!stateHolder.isClosed) {
+                if (renderedBmp != null) {
+                    bitmap = renderedBmp
+                } else if (renderError != null) {
+                    errorMsg = renderError
+                }
+                isLoading = false
+            }
         }
     }
 

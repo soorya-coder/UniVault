@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPicture
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -332,7 +333,7 @@ fun VideoPlayerScreen(
                     )
                 }
                 ctrl.removeListener(listener)
-                if (!backgroundPlay) {
+                if (!backgroundPlay && !MediaSessionHolder.isPopupVideoVisible.value) {
                     ctrl.pause()
                 }
                 ctrl.release()
@@ -341,9 +342,17 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Load current queue item & resume from saved position
+    // Load current queue item & resume from saved position (skip reload if returning from Popup View!)
     LaunchedEffect(mediaController, currentMedia.uriString) {
         val ctrl = mediaController ?: return@LaunchedEffect
+        val alreadyLoaded = ctrl.currentMediaItem?.localConfiguration?.uri?.toString() == currentMedia.uriString
+        if (alreadyLoaded) {
+            isBuffering = false
+            isPlaying = ctrl.isPlaying
+            durationMs = ctrl.duration.coerceAtLeast(currentMedia.durationMs)
+            currentPosMs = ctrl.currentPosition.coerceAtLeast(0L)
+            return@LaunchedEffect
+        }
         playbackError = null
         isBuffering = true
         val savedPos = if (settings.autoRememberReadingPosition) {
@@ -667,8 +676,14 @@ fun VideoPlayerScreen(
                     IconButton(onClick = { activeSheet = PlayerSheet.INFO }) {
                         Icon(Icons.Rounded.Info, "Video Info", tint = Color.White)
                     }
+                    IconButton(onClick = {
+                        MediaSessionHolder.showPopupVideo()
+                        onBack()
+                    }) {
+                        Icon(androidx.compose.material.icons.Icons.Rounded.PictureInPicture, "Popup View", tint = Color.White)
+                    }
                     IconButton(onClick = { enterPip() }) {
-                        Icon(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", tint = Color.White)
+                        Icon(Icons.Rounded.PictureInPictureAlt, "System PiP", tint = Color.White)
                     }
                     IconButton(onClick = {
                         isLandscape = !isLandscape
