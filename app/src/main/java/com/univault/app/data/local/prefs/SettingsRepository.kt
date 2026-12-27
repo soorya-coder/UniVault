@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -28,7 +30,16 @@ data class UserSettings(
     val showLineNumbers: Boolean = true,
     val codeFontSizeSp: Int = 13,
     val autoRememberReadingPosition: Boolean = true,
-    val defaultViewerAssociations: Map<String, String> = defaultAssociations
+    val defaultViewerAssociations: Map<String, String> = defaultAssociations,
+    // Video player preferences
+    val playerGesturesEnabled: Boolean = true,
+    val playerBackgroundPlayEnabled: Boolean = false,
+    val playerAutoplayNext: Boolean = true,
+    val playerSubtitleSizeSp: Float = 18f,
+    val playerSubtitleColorHex: String = "#FFFFFF",
+    val playerSubtitleBgOpacity: Float = 0.55f,
+    val playerDefaultSpeed: Float = 1.0f,
+    val playerDefaultAspectRatio: String = "FIT"
 ) {
     companion object {
         val defaultAssociations = mapOf(
@@ -41,7 +52,10 @@ data class UserSettings(
             "json" to "Structured JSON Viewer",
             "xml" to "Structured XML Viewer",
             "log" to "Log File Viewer",
-            "zip" to "Archive Browser"
+            "zip" to "Archive Browser",
+            "mp4" to "UniVault Media3 Player",
+            "mkv" to "UniVault Media3 Player",
+            "jpg" to "UniVault Photo Viewer"
         )
     }
 }
@@ -59,6 +73,14 @@ class SettingsRepository(private val context: Context) {
         val CODE_FONT_SIZE = stringPreferencesKey("code_font_size")
         val REMEMBER_POS = booleanPreferencesKey("remember_pos")
         val CUSTOM_ASSOCIATIONS = stringPreferencesKey("custom_associations")
+        val PLAYER_GESTURES = booleanPreferencesKey("player_gestures")
+        val PLAYER_BG_PLAY = booleanPreferencesKey("player_bg_play")
+        val PLAYER_AUTOPLAY = booleanPreferencesKey("player_autoplay")
+        val PLAYER_SUB_SIZE = floatPreferencesKey("player_sub_size")
+        val PLAYER_SUB_COLOR = stringPreferencesKey("player_sub_color")
+        val PLAYER_SUB_BG_OPACITY = floatPreferencesKey("player_sub_bg_opacity")
+        val PLAYER_DEFAULT_SPEED = floatPreferencesKey("player_default_speed")
+        val PLAYER_DEFAULT_ASPECT = stringPreferencesKey("player_default_aspect")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -83,7 +105,15 @@ class SettingsRepository(private val context: Context) {
             showLineNumbers = prefs[Keys.LINE_NUMBERS] ?: true,
             codeFontSizeSp = prefs[Keys.CODE_FONT_SIZE]?.toIntOrNull() ?: 13,
             autoRememberReadingPosition = prefs[Keys.REMEMBER_POS] ?: true,
-            defaultViewerAssociations = assocMap
+            defaultViewerAssociations = assocMap,
+            playerGesturesEnabled = prefs[Keys.PLAYER_GESTURES] ?: true,
+            playerBackgroundPlayEnabled = prefs[Keys.PLAYER_BG_PLAY] ?: false,
+            playerAutoplayNext = prefs[Keys.PLAYER_AUTOPLAY] ?: true,
+            playerSubtitleSizeSp = prefs[Keys.PLAYER_SUB_SIZE] ?: 18f,
+            playerSubtitleColorHex = prefs[Keys.PLAYER_SUB_COLOR] ?: "#FFFFFF",
+            playerSubtitleBgOpacity = prefs[Keys.PLAYER_SUB_BG_OPACITY] ?: 0.55f,
+            playerDefaultSpeed = prefs[Keys.PLAYER_DEFAULT_SPEED] ?: 1.0f,
+            playerDefaultAspectRatio = prefs[Keys.PLAYER_DEFAULT_ASPECT] ?: "FIT"
         )
     }
 
@@ -127,6 +157,34 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setRememberReadingPosition(remember: Boolean) {
         context.dataStore.edit { it[Keys.REMEMBER_POS] = remember }
+    }
+
+    suspend fun setPlayerGesturesEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PLAYER_GESTURES] = enabled }
+    }
+
+    suspend fun setPlayerBackgroundPlayEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PLAYER_BG_PLAY] = enabled }
+    }
+
+    suspend fun setPlayerAutoplayNext(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PLAYER_AUTOPLAY] = enabled }
+    }
+
+    suspend fun setPlayerSubtitleStyle(sizeSp: Float, colorHex: String, bgOpacity: Float) {
+        context.dataStore.edit {
+            it[Keys.PLAYER_SUB_SIZE] = sizeSp
+            it[Keys.PLAYER_SUB_COLOR] = colorHex
+            it[Keys.PLAYER_SUB_BG_OPACITY] = bgOpacity
+        }
+    }
+
+    suspend fun setPlayerDefaultSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.PLAYER_DEFAULT_SPEED] = speed }
+    }
+
+    suspend fun setPlayerDefaultAspectRatio(ratio: String) {
+        context.dataStore.edit { it[Keys.PLAYER_DEFAULT_ASPECT] = ratio }
     }
 
     suspend fun setExtensionAssociation(ext: String, handler: String) {

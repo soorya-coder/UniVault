@@ -1,6 +1,7 @@
 package com.univault.app
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.univault.app.data.local.prefs.UserSettings
+import com.univault.app.data.media.MediaIndexWorker
+import com.univault.app.data.media.MediaPermissionHelper
+import com.univault.app.data.player.MediaSessionHolder
 import com.univault.app.domain.model.FileCategory
 import com.univault.app.domain.model.IncomingSharedFile
 import com.univault.app.domain.util.FileTypeResolver
@@ -39,12 +43,18 @@ import com.univault.app.ui.favorites.FavoritesScreen
 import com.univault.app.ui.files.FilesScreen
 import com.univault.app.ui.home.HomeScreen
 import com.univault.app.ui.importshare.ImportScreen
+import com.univault.app.ui.more.MoreScreen
 import com.univault.app.ui.navigation.BottomNavDestination
 import com.univault.app.ui.navigation.NavRoutes
+import com.univault.app.ui.photos.PhotoViewerScreen
+import com.univault.app.ui.photos.PhotosScreen
 import com.univault.app.ui.search.SearchScreen
 import com.univault.app.ui.settings.SettingsScreen
 import com.univault.app.ui.theme.UniVaultTheme
+import com.univault.app.ui.video.VideoPlayerScreen
+import com.univault.app.ui.video.VideosScreen
 import com.univault.app.ui.viewer.UnifiedViewerScreen
+import com.univault.app.ui.viewer.UriDocumentViewerScreen
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -60,6 +70,9 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         val container = (application as UniVaultApp).container
+        if (MediaPermissionHelper.hasAnyMediaAccess(this)) {
+            MediaIndexWorker.enqueueScan(this)
+        }
 
         setContent {
             val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(
@@ -89,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        MediaSessionHolder.isInPipMode.value = isInPictureInPictureMode
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -216,10 +234,27 @@ private fun UniVaultRoot(
         NavRoutes.HOME,
         NavRoutes.FILES,
         NavRoutes.FILES_WITH_FOLDER,
-        NavRoutes.CATEGORIES,
-        NavRoutes.FAVORITES,
-        NavRoutes.SETTINGS
+        NavRoutes.PHOTOS,
+        NavRoutes.VIDEOS,
+        NavRoutes.MORE
     )
+
+    fun openDeviceUriSmart(uriString: String, mimeType: String, displayName: String) {
+        val ext = FileTypeResolver.extractExtension(displayName)
+        when {
+            mimeType.startsWith("video/") || ext in FileTypeResolver.videoExtensions -> {
+                MediaSessionHolder.setSingleVideo(Uri.parse(uriString), displayName, mimeType)
+                navController.navigate(NavRoutes.VIDEO_PLAYER)
+            }
+            mimeType.startsWith("image/") || ext in FileTypeResolver.imageExtensions -> {
+                MediaSessionHolder.setSinglePhoto(Uri.parse(uriString))
+                navController.navigate(NavRoutes.PHOTO_VIEWER)
+            }
+            else -> {
+                navController.navigate(NavRoutes.uriViewer(uriString))
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -258,10 +293,15 @@ private fun UniVaultRoot(
             composable(NavRoutes.HOME) {
                 HomeScreen(
                     repository = container.repository,
+                    mediaRepository = container.mediaRepository,
                     onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
                     onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
                     onOpenFolder = { folderId -> navController.navigate(NavRoutes.filesInFolder(folderId)) },
                     onOpenCategory = { cat -> navController.navigate(NavRoutes.categoryDetail(cat.name)) },
+                    onOpenPhotos = { navController.navigate(NavRoutes.PHOTOS) },
+                    onOpenVideos = { navController.navigate(NavRoutes.VIDEOS) },
+                    onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) },
+                    onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) },
                     onImportPicker = {
                         importTargetFolderForPicker = settings.defaultImportFolderId
                         safPickerLauncher.launch(arrayOf("*/*"))
@@ -281,13 +321,41 @@ private fun UniVaultRoot(
                 FilesScreen(
                     repository = container.repository,
                     settingsRepository = container.settingsRepository,
+                    mediaRepository = container.mediaRepository,
+                    safRepository = container.safRepository,
                     initialFolderId = initialFolder,
                     onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
+                    onOpenDeviceFile = { uri, mime, name -> openDeviceUriSmart(uri, mime, name) },
                     onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
                     onImportPicker = { folderId ->
                         importTargetFolderForPicker = folderId
                         safPickerLauncher.launch(arrayOf("*/*"))
                     }
+                )
+            }
+
+            composable(NavRoutes.PHOTOS) {
+                PhotosScreen(
+                    mediaRepository = container.mediaRepository,
+                    onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) }
+                )
+            }
+
+            composable(NavRoutes.VIDEOS) {
+                VideosScreen(
+                    mediaRepository = container.mediaRepository,
+                    onOpenPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
+                )
+            }
+
+            composable(NavRoutes.MORE) {
+                MoreScreen(
+                    mediaRepository = container.mediaRepository,
+                    safRepository = container.safRepository,
+                    onOpenCategories = { navController.navigate(NavRoutes.CATEGORIES) },
+                    onOpenFavorites = { navController.navigate(NavRoutes.FAVORITES) },
+                    onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
+                    onOpenSettings = { navController.navigate(NavRoutes.SETTINGS) }
                 )
             }
 
@@ -372,7 +440,42 @@ private fun UniVaultRoot(
                     settingsRepository = container.settingsRepository,
                     archiveService = container.archiveService,
                     onBack = { navController.popBackStack() },
-                    onOpenFile = { id -> navController.navigate(NavRoutes.viewer(id)) }
+                    onOpenFile = { id -> navController.navigate(NavRoutes.viewer(id)) },
+                    onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
+                )
+            }
+
+            composable(NavRoutes.PHOTO_VIEWER) {
+                PhotoViewerScreen(
+                    mediaRepository = container.mediaRepository,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(NavRoutes.VIDEO_PLAYER) {
+                VideoPlayerScreen(
+                    mediaRepository = container.mediaRepository,
+                    settingsRepository = container.settingsRepository,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = NavRoutes.URI_VIEWER,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType })
+            ) { entry ->
+                val encoded = entry.arguments?.getString("uri") ?: ""
+                UriDocumentViewerScreen(
+                    uriString = Uri.decode(encoded),
+                    mediaRepository = container.mediaRepository,
+                    vaultRepository = container.repository,
+                    settingsRepository = container.settingsRepository,
+                    onBack = { navController.popBackStack() },
+                    onOpenVaultFile = { id ->
+                        navController.navigate(NavRoutes.viewer(id)) {
+                            popUpTo(NavRoutes.URI_VIEWER) { inclusive = true }
+                        }
+                    }
                 )
             }
         }

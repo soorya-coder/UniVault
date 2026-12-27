@@ -4,6 +4,9 @@ import android.content.Context
 import com.univault.app.data.archive.ArchiveService
 import com.univault.app.data.local.db.UniVaultDatabase
 import com.univault.app.data.local.prefs.SettingsRepository
+import com.univault.app.data.media.MediaRepository
+import com.univault.app.data.media.MediaStoreScanner
+import com.univault.app.data.media.SafRepository
 import com.univault.app.data.repository.VaultRepository
 import com.univault.app.data.storage.LocalFileStorage
 
@@ -17,5 +20,19 @@ class AppContainer(context: Context) {
         fileDao = database.fileDao(),
         viewerStateDao = database.viewerStateDao(),
         storage = storage
+    )
+    val mediaStoreScanner: MediaStoreScanner = MediaStoreScanner(
+        context = context,
+        mediaItemDao = database.mediaItemDao()
+    )
+    val safRepository: SafRepository = SafRepository(
+        context = context,
+        safRootDao = database.safRootDao(),
+        mediaItemDao = database.mediaItemDao()
+    )
+    val mediaRepository: MediaRepository = MediaRepository(
+        context = context,
+        mediaItemDao = database.mediaItemDao(),
+        playbackHistoryDao = database.playbackHistoryDao()
     )
 }

@@ -80,8 +80,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import com.univault.app.data.local.prefs.SettingsRepository
 import com.univault.app.data.local.prefs.UserSettings
+import com.univault.app.data.media.MediaRepository
+import com.univault.app.data.media.SafRepository
 import com.univault.app.data.repository.VaultRepository
 import com.univault.app.data.worker.CreateZipWorker
 import com.univault.app.domain.model.FileItem
@@ -108,8 +112,11 @@ import java.io.File
 fun FilesScreen(
     repository: VaultRepository,
     settingsRepository: SettingsRepository,
+    mediaRepository: MediaRepository,
+    safRepository: SafRepository,
     initialFolderId: Long?,
     onOpenFile: (Long) -> Unit,
+    onOpenDeviceFile: (uriString: String, mimeType: String, displayName: String) -> Unit,
     onOpenSearch: () -> Unit,
     onImportPicker: (Long?) -> Unit
 ) {
@@ -118,6 +125,7 @@ fun FilesScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
+    var activeSourceTab by remember(initialFolderId) { mutableStateOf(if (initialFolderId != null) 1 else 0) }
     var currentFolderId by remember(initialFolderId) { mutableStateOf(initialFolderId) }
     var breadcrumbs by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
 
@@ -284,7 +292,7 @@ fun FilesScreen(
             }
         },
         floatingActionButton = {
-            if (!inSelectionMode) {
+            if (!inSelectionMode && activeSourceTab == 1) {
                 Box {
                     FloatingActionButton(onClick = { showAddMenu = true }) {
                         Icon(Icons.Rounded.Add, contentDescription = "Add")
@@ -324,6 +332,29 @@ fun FilesScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            if (!inSelectionMode) {
+                TabRow(selectedTabIndex = activeSourceTab) {
+                    Tab(
+                        selected = activeSourceTab == 0,
+                        onClick = { activeSourceTab = 0 },
+                        text = { Text("Device & SAF") }
+                    )
+                    Tab(
+                        selected = activeSourceTab == 1,
+                        onClick = { activeSourceTab = 1 },
+                        text = { Text("Vault (Imported)") }
+                    )
+                }
+            }
+
+            if (activeSourceTab == 0 && !inSelectionMode) {
+                DeviceExplorerPane(
+                    mediaRepository = mediaRepository,
+                    safRepository = safRepository,
+                    onOpenDeviceFile = onOpenDeviceFile,
+                    onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                )
+            } else {
             BreadcrumbBar(
                 breadcrumbs = breadcrumbs,
                 onNavigate = { targetId -> currentFolderId = targetId }
@@ -487,6 +518,7 @@ fun FilesScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

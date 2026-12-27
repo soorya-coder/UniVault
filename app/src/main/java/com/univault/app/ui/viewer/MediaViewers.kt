@@ -107,6 +107,7 @@ fun ImageViewer(file: File) {
 @Composable
 fun UnsupportedOrMediaViewer(
     file: FileItem,
+    onPlayInternal: (() -> Unit)? = null,
     onOpenExternal: () -> Unit
 ) {
     Column(
@@ -131,6 +132,12 @@ fun UnsupportedOrMediaViewer(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(24.dp))
+        if (onPlayInternal != null) {
+            Button(onClick = onPlayInternal) {
+                Text("Play in UniVault Player")
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
         Button(onClick = onOpenExternal) {
             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null)
             Text("  Open with External App")

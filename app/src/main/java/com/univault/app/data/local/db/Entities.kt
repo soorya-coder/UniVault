@@ -71,3 +71,62 @@ data class ViewerStateEntity(
     val sheetIndex: Int = 0,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+// --- Room v2 entities: Device-wide MediaStore & SAF indexing (NO file copying!) ---
+
+@Entity(
+    tableName = "media_items",
+    indices = [
+        Index(value = ["mediaType"]),
+        Index(value = ["bucketName"]),
+        Index(value = ["sourceType"]),
+        Index(value = ["isFavorite"]),
+        Index(value = ["dateModified"]),
+        Index(value = ["lastPlayedAt"]),
+        Index(value = ["isAvailable"])
+    ]
+)
+data class MediaItemEntity(
+    @PrimaryKey val uriString: String,
+    val mediaStoreId: Long? = null,
+    val displayName: String,
+    val bucketName: String,
+    val relativePath: String,
+    val mimeType: String,
+    val extension: String,
+    val mediaType: String, // IMAGE, VIDEO, AUDIO, DOCUMENT
+    val sourceType: String, // DEVICE, SAF, VAULT
+    val sizeBytes: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0L,
+    val dateAdded: Long = 0L,
+    val dateModified: Long = 0L,
+    val isFavorite: Boolean = false,
+    val lastPlayedAt: Long? = null,
+    val playbackPositionMs: Long = 0L,
+    val isAvailable: Boolean = true
+)
+
+@Entity(tableName = "saf_roots")
+data class SafRootEntity(
+    @PrimaryKey val treeUri: String,
+    val displayName: String,
+    val grantedAt: Long = System.currentTimeMillis(),
+    val lastScannedAt: Long = 0L,
+    val isAccessible: Boolean = true
+)
+
+@Entity(
+    tableName = "playback_history",
+    indices = [Index(value = ["lastPlayedAt"])]
+)
+data class PlaybackHistoryEntity(
+    @PrimaryKey val uriString: String,
+    val title: String,
+    val mimeType: String,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val lastPlayedAt: Long = System.currentTimeMillis(),
+    val playCount: Int = 1
+)

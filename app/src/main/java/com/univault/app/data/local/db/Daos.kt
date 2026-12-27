@@ -149,3 +149,113 @@ interface ViewerStateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(state: ViewerStateEntity)
 }
+
+@Dao
+interface MediaItemDao {
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND mediaType = :mediaType ORDER BY dateModified DESC")
+    fun observeByType(mediaType: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND mediaType = :mediaType AND isFavorite = 1 ORDER BY dateModified DESC")
+    fun observeFavoritesByType(mediaType: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND mediaType = 'VIDEO' AND lastPlayedAt IS NOT NULL ORDER BY lastPlayedAt DESC LIMIT :limit")
+    fun observeRecentlyPlayedVideos(limit: Int = 20): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND mediaType = 'VIDEO' AND playbackPositionMs > 5000 AND (durationMs = 0 OR playbackPositionMs < durationMs * 0.95) ORDER BY lastPlayedAt DESC LIMIT :limit")
+    fun observeContinueWatching(limit: Int = 15): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND mediaType = 'VIDEO' ORDER BY durationMs DESC")
+    fun observeLongestVideos(): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND mediaType = :mediaType AND bucketName = :bucketName ORDER BY dateModified DESC")
+    fun observeByBucket(mediaType: String, bucketName: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND (displayName LIKE '%' || :query || '%' OR extension LIKE '%' || :query || '%') ORDER BY dateModified DESC LIMIT 200")
+    fun searchMedia(query: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE isAvailable = 1 AND relativePath LIKE :pathPrefix || '%' ORDER BY dateModified DESC LIMIT 500")
+    fun observeByPathPrefix(pathPrefix: String): Flow<List<MediaItemEntity>>
+
+    @Query("SELECT * FROM media_items WHERE uriString = :uriString LIMIT 1")
+    suspend fun getByUri(uriString: String): MediaItemEntity?
+
+    @Query("SELECT uriString FROM media_items WHERE sourceType = :sourceType AND mediaType = :mediaType")
+    suspend fun getUrisForSourceAndType(sourceType: String, mediaType: String): List<String>
+
+    @Query("SELECT COUNT(*) FROM media_items WHERE isAvailable = 1 AND mediaType = :mediaType")
+    fun observeCountByType(mediaType: String): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(items: List<MediaItemEntity>)
+
+    @Query("""
+        UPDATE media_items SET
+            displayName = :displayName,
+            bucketName = :bucketName,
+            relativePath = :relativePath,
+            mimeType = :mimeType,
+            extension = :extension,
+            sizeBytes = :sizeBytes,
+            width = :width,
+            height = :height,
+            durationMs = :durationMs,
+            dateModified = :dateModified,
+            isAvailable = 1
+        WHERE uriString = :uriString
+    """)
+    suspend fun updateMetadataPreservingUserState(
+        uriString: String,
+        displayName: String,
+        bucketName: String,
+        relativePath: String,
+        mimeType: String,
+        extension: String,
+        sizeBytes: Long,
+        width: Int,
+        height: Int,
+        durationMs: Long,
+        dateModified: Long
+    )
+
+    @Query("UPDATE media_items SET isAvailable = 0 WHERE uriString IN (:uris)")
+    suspend fun markUnavailable(uris: List<String>)
+
+    @Query("UPDATE media_items SET isFavorite = :favorite WHERE uriString = :uriString")
+    suspend fun setFavorite(uriString: String, favorite: Boolean)
+
+    @Query("UPDATE media_items SET playbackPositionMs = :positionMs, lastPlayedAt = :timestamp, durationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE durationMs END WHERE uriString = :uriString")
+    suspend fun updatePlaybackProgress(uriString: String, positionMs: Long, durationMs: Long, timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM media_items WHERE uriString = :uriString")
+    suspend fun deleteByUri(uriString: String)
+}
+
+@Dao
+interface SafRootDao {
+    @Query("SELECT * FROM saf_roots ORDER BY grantedAt DESC")
+    fun observeAll(): Flow<List<SafRootEntity>>
+
+    @Query("SELECT * FROM saf_roots")
+    suspend fun getAll(): List<SafRootEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(root: SafRootEntity)
+
+    @Query("UPDATE saf_roots SET lastScannedAt = :ts, isAccessible = :accessible WHERE treeUri = :treeUri")
+    suspend fun updateScanStatus(treeUri: String, ts: Long, accessible: Boolean)
+
+    @Query("DELETE FROM saf_roots WHERE treeUri = :treeUri")
+    suspend fun delete(treeUri: String)
+}
+
+@Dao
+interface PlaybackHistoryDao {
+    @Query("SELECT * FROM playback_history ORDER BY lastPlayedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 20): Flow<List<PlaybackHistoryEntity>>
+
+    @Query("SELECT * FROM playback_history WHERE uriString = :uriString LIMIT 1")
+    suspend fun get(uriString: String): PlaybackHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: PlaybackHistoryEntity)
+}

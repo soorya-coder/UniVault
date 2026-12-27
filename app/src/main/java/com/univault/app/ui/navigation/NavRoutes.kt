@@ -1,16 +1,17 @@
 package com.univault.app.ui.navigation
 
+import android.net.Uri
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class BottomNavDestination(
@@ -21,15 +22,18 @@ enum class BottomNavDestination(
 ) {
     HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
     FILES("files", "Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
-    CATEGORIES("categories", "Categories", Icons.Rounded.Category, Icons.Outlined.Category),
-    FAVORITES("favorites", "Favorites", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+    PHOTOS("photos", "Photos", Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary),
+    VIDEOS("videos", "Videos", Icons.Rounded.VideoLibrary, Icons.Outlined.VideoLibrary),
+    MORE("more", "More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz)
 }
 
 object NavRoutes {
     const val HOME = "home"
     const val FILES = "files"
     const val FILES_WITH_FOLDER = "files?folderId={folderId}"
+    const val PHOTOS = "photos"
+    const val VIDEOS = "videos"
+    const val MORE = "more"
     const val CATEGORIES = "categories"
     const val CATEGORY_DETAIL = "category/{category}"
     const val FAVORITES = "favorites"
@@ -37,6 +41,9 @@ object NavRoutes {
     const val SEARCH = "search"
     const val IMPORT = "import"
     const val VIEWER = "viewer/{fileId}"
+    const val PHOTO_VIEWER = "photo_viewer"
+    const val VIDEO_PLAYER = "video_player"
+    const val URI_VIEWER = "uri_viewer?uri={uri}"
 
     fun filesInFolder(folderId: Long?): String =
         if (folderId == null) FILES else "files?folderId=$folderId"
@@ -44,4 +51,6 @@ object NavRoutes {
     fun categoryDetail(categoryName: String): String = "category/$categoryName"
 
     fun viewer(fileId: Long): String = "viewer/$fileId"
+
+    fun uriViewer(uriString: String): String = "uri_viewer?uri=${Uri.encode(uriString)}"
 }

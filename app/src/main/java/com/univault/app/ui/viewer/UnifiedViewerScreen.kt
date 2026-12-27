@@ -67,7 +67,8 @@ fun UnifiedViewerScreen(
     settingsRepository: SettingsRepository,
     archiveService: ArchiveService,
     onBack: () -> Unit,
-    onOpenFile: (Long) -> Unit
+    onOpenFile: (Long) -> Unit,
+    onOpenVideoPlayer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -295,6 +296,13 @@ fun UnifiedViewerScreen(
                 ViewerType.IMAGE -> ImageViewer(file = localFile)
                 ViewerType.MEDIA_INFO, ViewerType.UNSUPPORTED -> UnsupportedOrMediaViewer(
                     file = item,
+                    onPlayInternal = if (viewerType == ViewerType.MEDIA_INFO) {
+                        {
+                            val shareUri = repository.storage.getShareableUri(localFile)
+                            com.univault.app.data.player.MediaSessionHolder.setSingleVideo(shareUri, item.name, item.mimeType)
+                            onOpenVideoPlayer()
+                        }
+                    } else null,
                     onOpenExternal = {
                         runCatching {
                             context.startActivity(repository.storage.buildOpenWithIntent(localFile, item.mimeType))
