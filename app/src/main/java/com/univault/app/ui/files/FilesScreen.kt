@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -118,7 +119,8 @@ fun FilesScreen(
     onOpenFile: (Long) -> Unit,
     onOpenDeviceFile: (uriString: String, mimeType: String, displayName: String) -> Unit,
     onOpenSearch: () -> Unit,
-    onImportPicker: (Long?) -> Unit
+    onImportPicker: (Long?) -> Unit,
+    onOpenPhotoCollection: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -352,6 +354,7 @@ fun FilesScreen(
                     mediaRepository = mediaRepository,
                     safRepository = safRepository,
                     onOpenDeviceFile = onOpenDeviceFile,
+                    onOpenPhotoCollection = onOpenPhotoCollection,
                     onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                 )
             } else {
@@ -410,6 +413,14 @@ fun FilesScreen(
                             onClick = {
                                 if (inSelectionMode) {
                                     selectedFileIds = if (selected) selectedFileIds - file.id else selectedFileIds + file.id
+                                } else if (file.category == com.univault.app.domain.model.FileCategory.IMAGES) {
+                                    val siblingImages = visibleFiles.filter { it.category == com.univault.app.domain.model.FileCategory.IMAGES }
+                                    val imgIdx = siblingImages.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
+                                    val uris = siblingImages.map {
+                                        repository.storage.getShareableUri(File(it.storagePath)).toString()
+                                    }
+                                    com.univault.app.data.player.MediaSessionHolder.setPhotoQueue(uris, imgIdx)
+                                    onOpenPhotoCollection()
                                 } else {
                                     onOpenFile(file.id)
                                 }
@@ -686,15 +697,21 @@ private fun FolderListRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected) {
-            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp).padding(8.dp))
+            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp).padding(6.dp))
         } else {
-            FolderIconBadge(folder.colorHex, folder.iconKey, 44.dp)
+            com.univault.app.ui.components.IosFolderGlyph(folder.colorHex, folder.iconKey, 40.dp)
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(folder.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${folder.itemCount} items · ${formatTimestamp(folder.createdAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${folder.itemCount} items · ${formatTimestamp(folder.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Icon(
+            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            modifier = Modifier.size(18.dp)
+        )
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = "Options")
@@ -707,6 +724,7 @@ private fun FolderListRow(
             }
         }
     }
+    com.univault.app.ui.components.IosInsetDivider(leadingInset = 68.dp)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -734,16 +752,21 @@ private fun FileListRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected) {
-            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp).padding(8.dp))
+            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp).padding(6.dp))
         } else {
-            FileIconBadge(file.category, file.extension, 44.dp)
+            com.univault.app.ui.components.SmartFileIcon(
+                fileName = file.name,
+                mimeType = file.mimeType,
+                thumbnailUri = file.storagePath,
+                size = 42.dp
+            )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(file.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${FileTypeResolver.formatSize(file.sizeBytes)} · ${file.extension.uppercase().ifEmpty { file.category.displayName }} · ${formatTimestamp(file.modifiedAt)}",
-                style = MaterialTheme.typography.labelMedium,
+                "${formatTimestamp(file.modifiedAt)} · ${FileTypeResolver.formatSize(file.sizeBytes)}",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -771,4 +794,5 @@ private fun FileListRow(
             }
         }
     }
+    com.univault.app.ui.components.IosInsetDivider(leadingInset = 70.dp)
 }

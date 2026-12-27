@@ -13,69 +13,117 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.univault.app.domain.model.ThemeMode
 
+object UniVaultColors {
+    // iOS-inspired system accents
+    val BlueLight = Color(0xFF007AFF)
+    val BlueDark = Color(0xFF0A84FF)
+    val RedLight = Color(0xFFFF3B30)
+    val RedDark = Color(0xFFFF453A)
+    val GreenLight = Color(0xFF34C759)
+    val GreenDark = Color(0xFF30D158)
+    val Orange = Color(0xFFFF9500)
+    val Indigo = Color(0xFF5856D6)
+    val Teal = Color(0xFF5AC8FA)
+    val Purple = Color(0xFFAF52DE)
+    val Pink = Color(0xFFFF2D55)
+    val Yellow = Color(0xFFFFCC00)
+
+    // File type semantic colors
+    val Pdf = Color(0xFFE53935)
+    val Word = Color(0xFF2B579A)
+    val Excel = Color(0xFF217346)
+    val PowerPoint = Color(0xFFD24726)
+    val Python = Color(0xFF3776AB)
+    val PythonGold = Color(0xFFFFD43B)
+    val Java = Color(0xFFED8B00)
+    val Kotlin = Color(0xFF7F52FF)
+    val JavaScript = Color(0xFFF7DF1E)
+    val TypeScript = Color(0xFF3178C6)
+    val Archive = Color(0xFFF59E0B)
+    val Notebook = Color(0xFFF37626)
+}
+
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF60A5FA),
-    onPrimary = Color(0xFF0B1F3A),
-    primaryContainer = Color(0xFF1E3A5F),
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF34D399),
-    onSecondary = Color(0xFF063726),
-    secondaryContainer = Color(0xFF134E3A),
-    onSecondaryContainer = Color(0xFFD1FAE5),
-    tertiary = Color(0xFFA78BFA),
-    background = Color(0xFF0B1120),
-    onBackground = Color(0xFFE2E8F0),
-    surface = Color(0xFF0F172A),
-    onSurface = Color(0xFFE2E8F0),
-    surfaceVariant = Color(0xFF1E293B),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155),
-    outlineVariant = Color(0xFF1E293B),
-    error = Color(0xFFF87171)
+    primary = UniVaultColors.BlueDark,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0A3059),
+    onPrimaryContainer = Color(0xFFBBDFFF),
+    secondary = UniVaultColors.GreenDark,
+    onSecondary = Color(0xFF00210A),
+    secondaryContainer = Color(0xFF0F3D1E),
+    onSecondaryContainer = Color(0xFFA7F3C0),
+    tertiary = UniVaultColors.Indigo,
+    background = Color(0xFF000000),       // Deep iOS dark grouped background
+    onBackground = Color(0xFFF2F2F7),
+    surface = Color(0xFF000000),
+    onSurface = Color(0xFFF2F2F7),
+    surfaceVariant = Color(0xFF1C1C1E),   // iOS secondary grouped surface
+    onSurfaceVariant = Color(0xFF98989D),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF111113),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    outline = Color(0xFF38383A),
+    outlineVariant = Color(0xFF2C2C2E),
+    error = UniVaultColors.RedDark
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF2563EB),
+    primary = UniVaultColors.BlueLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = Color(0xFF059669),
+    primaryContainer = Color(0xFFE5F1FF),
+    onPrimaryContainer = Color(0xFF004088),
+    secondary = UniVaultColors.GreenLight,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF064E3B),
-    tertiary = Color(0xFF7C3AED),
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF64748B),
-    outline = Color(0xFFCBD5E1),
-    outlineVariant = Color(0xFFE2E8F0),
-    error = Color(0xFFDC2626)
+    secondaryContainer = Color(0xFFE3F9E8),
+    onSecondaryContainer = Color(0xFF0B4F20),
+    tertiary = UniVaultColors.Indigo,
+    background = Color(0xFFF2F2F7),       // Warm iOS light grouped background
+    onBackground = Color(0xFF1C1C1E),
+    surface = Color(0xFFF2F2F7),
+    onSurface = Color(0xFF1C1C1E),
+    surfaceVariant = Color(0xFFFFFFFF),   // Clean white inset grouped cards
+    onSurfaceVariant = Color(0xFF8E8E93),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF9F9FB),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFEFEFF4),
+    surfaceContainerHighest = Color(0xFFE5E5EA),
+    outline = Color(0xFFC6C6C8),
+    outlineVariant = Color(0xFFE5E5EA),
+    error = UniVaultColors.RedLight
 )
 
 private val UniVaultTypography = Typography(
+    displaySmall = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.6).sp
+    ),
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
+        fontSize = 26.sp,
         lineHeight = 32.sp,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.4).sp
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 28.sp
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp
     ),
     bodyLarge = TextStyle(
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 22.sp
+        lineHeight = 20.sp
     ),
     bodyMedium = TextStyle(
         fontWeight = FontWeight.Normal,

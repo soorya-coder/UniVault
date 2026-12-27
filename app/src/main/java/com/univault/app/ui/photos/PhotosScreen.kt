@@ -1,10 +1,17 @@
 package com.univault.app.ui.photos
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,18 +29,28 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +99,13 @@ private enum class PhotoTab(val label: String) {
     FAVORITES("Favorites")
 }
 
+private enum class PhotoSort(val label: String) {
+    NEWEST("Newest"),
+    OLDEST("Oldest"),
+    NAME("Name"),
+    LARGEST("Size")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotosScreen(
@@ -98,6 +123,12 @@ fun PhotosScreen(
     var selectedFolder by remember { mutableStateOf<String?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var formatFilter by remember { mutableStateOf("All") }
+    var sortMode by remember { mutableStateOf(PhotoSort.NEWEST) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var gridColumns by remember { mutableIntStateOf(3) }
+    var selectedUris by remember { mutableStateOf(setOf<String>()) }
+    val inSelection = selectedUris.isNotEmpty()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -115,56 +146,122 @@ fun PhotosScreen(
         }
     }
 
-    val filteredImages = remember(allImages, searchQuery) {
-        if (searchQuery.isBlank()) allImages
-        else allImages.filter {
-            it.displayName.contains(searchQuery, true) || it.bucketName.contains(searchQuery, true)
+    fun applyFilterAndSort(source: List<MediaItemEntity>): List<MediaItemEntity> {
+        val base = source.filter { item ->
+            val matchQuery = searchQuery.isBlank() ||
+                item.displayName.contains(searchQuery, true) ||
+                item.bucketName.contains(searchQuery, true)
+            val matchFormat = when (formatFilter) {
+                "JPG" -> item.extension.equals("jpg", true) || item.extension.equals("jpeg", true)
+                "PNG" -> item.extension.equals("png", true)
+                "WEBP" -> item.extension.equals("webp", true)
+                "GIF" -> item.extension.equals("gif", true)
+                "HEIC" -> item.extension.equals("heic", true) || item.extension.equals("heif", true)
+                else -> true
+            }
+            matchQuery && matchFormat
         }
+        return when (sortMode) {
+            PhotoSort.NEWEST -> base.sortedByDescending { maxOf(it.dateAdded, it.dateModified) }
+            PhotoSort.OLDEST -> base.sortedBy { maxOf(it.dateAdded, it.dateModified) }
+            PhotoSort.NAME -> base.sortedBy { it.displayName.lowercase() }
+            PhotoSort.LARGEST -> base.sortedByDescending { it.sizeBytes }
+        }
+    }
+
+    fun shareSelected() {
+        val uriList = ArrayList(selectedUris.map { Uri.parse(it) })
+        if (uriList.isEmpty()) return
+        val intent = Intent(if (uriList.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/*"
+            if (uriList.size == 1) putExtra(Intent.EXTRA_STREAM, uriList.first())
+            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uriList)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Share ${uriList.size} photo(s)")) }
+        selectedUris = emptySet()
+    }
+
+    val filteredImages = remember(allImages, searchQuery, formatFilter, sortMode) {
+        applyFilterAndSort(allImages)
     }
 
     val currentTab = PhotoTab.entries[selectedTab]
     val activeDrillDown = selectedBucket ?: selectedFolder
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(activeDrillDown ?: "Photos", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    if (activeDrillDown != null) {
-                        IconButton(onClick = {
-                            selectedBucket = null
-                            selectedFolder = null
-                        }) {
-                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+            if (inSelection) {
+                TopAppBar(
+                    title = { Text("${selectedUris.size} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = { selectedUris = emptySet() }) {
+                            Icon(Icons.Rounded.Close, "Cancel selection")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { shareSelected() }) {
+                            Icon(Icons.Rounded.Share, "Share selected", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showSearch = !showSearch; if (!showSearch) searchQuery = "" }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search photos")
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        Text(
+                            activeDrillDown ?: "Photos",
+                            style = if (activeDrillDown == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        if (activeDrillDown != null) {
+                            IconButton(onClick = { selectedBucket = null; selectedFolder = null }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showSearch = !showSearch; if (!showSearch) searchQuery = "" }) {
+                            Icon(Icons.Rounded.Search, "Search", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = {
+                            gridColumns = when (gridColumns) {
+                                3 -> 4
+                                4 -> 5
+                                else -> 3
+                            }
+                        }) {
+                            Icon(Icons.Rounded.GridView, "Grid density ($gridColumns cols)", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                PhotoSort.entries.forEach { s ->
+                                    DropdownMenuItem(
+                                        text = { Text("${s.label}${if (sortMode == s) " ✓" else ""}") },
+                                        onClick = { sortMode = s; showSortMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { MediaIndexWorker.enqueueScan(context, replace = true) }) {
+                            Icon(Icons.Rounded.Refresh, "Rescan", tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
-                    IconButton(onClick = {
-                        MediaIndexWorker.enqueueScan(context, replace = true)
-                    }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Rescan device photos")
-                    }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (accessLevel != MediaAccessLevel.FULL) {
                 PermissionBanner(
                     accessLevel = accessLevel,
-                    onRequestPermission = {
-                        permissionLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
-                    }
+                    onRequestPermission = { permissionLauncher.launch(MediaPermissionHelper.requiredMediaPermissions()) }
                 )
             }
 
@@ -174,21 +271,48 @@ fun PhotosScreen(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search photos or albums...") },
                     singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
 
-            if (activeDrillDown == null) {
-                ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
+            if (activeDrillDown == null && !inSelection) {
+                ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp, containerColor = MaterialTheme.colorScheme.background) {
                     PhotoTab.entries.forEachIndexed { idx, tab ->
                         Tab(
                             selected = selectedTab == idx,
                             onClick = { selectedTab = idx },
-                            text = { Text(tab.label) }
+                            text = { Text(tab.label, fontWeight = if (selectedTab == idx) FontWeight.SemiBold else FontWeight.Normal) }
                         )
                     }
+                }
+            }
+
+            if (currentTab != PhotoTab.ALBUMS && currentTab != PhotoTab.FOLDERS || activeDrillDown != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("All", "JPG", "PNG", "WEBP", "GIF", "HEIC").forEach { fmt ->
+                        FilterChip(
+                            selected = formatFilter == fmt,
+                            onClick = { formatFilter = fmt },
+                            label = { Text(fmt) }
+                        )
+                    }
+                }
+            }
+
+            fun openPhotoGridItem(collection: List<MediaItemEntity>, idx: Int) {
+                val uri = collection[idx].uriString
+                if (inSelection) {
+                    selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri
+                } else {
+                    MediaSessionHolder.setPhotoQueue(collection.map { it.uriString }, idx)
+                    onOpenPhotoViewer()
                 }
             }
 
@@ -199,10 +323,10 @@ fun PhotosScreen(
                     }
                     PhotoGrid(
                         items = bucketItems,
-                        onOpenAtIndex = { idx ->
-                            MediaSessionHolder.setPhotoQueue(bucketItems.map { it.uriString }, idx)
-                            onOpenPhotoViewer()
-                        }
+                        columns = gridColumns,
+                        selectedUris = selectedUris,
+                        onClickItem = { idx -> openPhotoGridItem(bucketItems, idx) },
+                        onLongClickItem = { uri -> selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri }
                     )
                 }
                 selectedFolder != null -> {
@@ -211,10 +335,10 @@ fun PhotosScreen(
                     }
                     PhotoGrid(
                         items = folderItems,
-                        onOpenAtIndex = { idx ->
-                            MediaSessionHolder.setPhotoQueue(folderItems.map { it.uriString }, idx)
-                            onOpenPhotoViewer()
-                        }
+                        columns = gridColumns,
+                        selectedUris = selectedUris,
+                        onClickItem = { idx -> openPhotoGridItem(folderItems, idx) },
+                        onLongClickItem = { uri -> selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri }
                     )
                 }
                 accessLevel == MediaAccessLevel.DENIED && allImages.isEmpty() -> {
@@ -232,7 +356,7 @@ fun PhotosScreen(
                         EmptyStateView(
                             icon = Icons.Rounded.PhotoLibrary,
                             title = "No photos found",
-                            subtitle = "Tap refresh to scan device images or grant access to more folders.",
+                            subtitle = "Try clearing filters or rescanning device storage.",
                             actionLabel = "Rescan",
                             onAction = { scope.launch { MediaIndexWorker.enqueueScan(context, true) } },
                             modifier = Modifier.weight(1f)
@@ -240,27 +364,26 @@ fun PhotosScreen(
                     } else {
                         PhotoGrid(
                             items = filteredImages,
-                            onOpenAtIndex = { idx ->
-                                MediaSessionHolder.setPhotoQueue(filteredImages.map { it.uriString }, idx)
-                                onOpenPhotoViewer()
-                            }
+                            columns = gridColumns,
+                            selectedUris = selectedUris,
+                            onClickItem = { idx -> openPhotoGridItem(filteredImages, idx) },
+                            onLongClickItem = { uri -> selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri }
                         )
                     }
                 }
                 currentTab == PhotoTab.RECENT -> {
-                    val recent = remember(filteredImages) {
-                        filteredImages.sortedByDescending { maxOf(it.dateAdded, it.dateModified) }.take(150)
-                    }
+                    val recent = remember(filteredImages) { filteredImages.take(200) }
                     PhotoGrid(
                         items = recent,
-                        onOpenAtIndex = { idx ->
-                            MediaSessionHolder.setPhotoQueue(recent.map { it.uriString }, idx)
-                            onOpenPhotoViewer()
-                        }
+                        columns = gridColumns,
+                        selectedUris = selectedUris,
+                        onClickItem = { idx -> openPhotoGridItem(recent, idx) },
+                        onLongClickItem = { uri -> selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri }
                     )
                 }
                 currentTab == PhotoTab.FAVORITES -> {
-                    if (favImages.isEmpty()) {
+                    val favFiltered = remember(favImages, searchQuery, formatFilter, sortMode) { applyFilterAndSort(favImages) }
+                    if (favFiltered.isEmpty()) {
                         EmptyStateView(
                             icon = Icons.Rounded.Favorite,
                             title = "No favorite photos",
@@ -269,111 +392,88 @@ fun PhotosScreen(
                         )
                     } else {
                         PhotoGrid(
-                            items = favImages,
-                            onOpenAtIndex = { idx ->
-                                MediaSessionHolder.setPhotoQueue(favImages.map { it.uriString }, idx)
-                                onOpenPhotoViewer()
-                            }
+                            items = favFiltered,
+                            columns = gridColumns,
+                            selectedUris = selectedUris,
+                            onClickItem = { idx -> openPhotoGridItem(favFiltered, idx) },
+                            onLongClickItem = { uri -> selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri }
                         )
                     }
                 }
                 currentTab == PhotoTab.ALBUMS -> {
-                    val albums = remember(filteredImages) {
-                        filteredImages.groupBy { it.bucketName }
-                            .entries
-                            .sortedByDescending { it.value.size }
+                    val albums = remember(allImages) {
+                        allImages.groupBy { it.bucketName }.entries.sortedByDescending { it.value.size }
                     }
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 156.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(albums, key = { it.key }) { (albumName, photos) ->
                             val cover = photos.first()
-                            Card(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { selectedBucket = albumName },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .clickable { selectedBucket = albumName }
                             ) {
-                                Column {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(Uri.parse(cover.uriString))
-                                            .crossfade(true)
-                                            .size(360)
-                                            .build(),
-                                        contentDescription = albumName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(1.1f)
-                                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                                    )
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(albumName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${photos.size} photos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(Uri.parse(cover.uriString))
+                                        .crossfade(true)
+                                        .size(420)
+                                        .build(),
+                                    contentDescription = albumName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(albumName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${photos.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
                 currentTab == PhotoTab.FOLDERS -> {
-                    val folders = remember(filteredImages) {
-                        filteredImages.groupBy { it.relativePath.trimEnd('/').ifBlank { "Root" } }
-                            .entries
-                            .sortedBy { it.key.lowercase() }
+                    val folders = remember(allImages) {
+                        allImages.groupBy { it.relativePath.trimEnd('/').ifBlank { "Root" } }.entries.sortedBy { it.key.lowercase() }
                     }
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 160.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(folders, key = { it.key }) { (path, photos) ->
                             val cover = photos.first()
-                            Card(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { selectedFolder = path },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .clickable { selectedFolder = path }
                             ) {
-                                Column {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(Uri.parse(cover.uriString))
-                                            .crossfade(true)
-                                            .size(360)
-                                            .build(),
-                                        contentDescription = path,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(1.2f)
-                                    )
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(
-                                            path.substringAfterLast('/'),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            "$path · ${photos.size}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(Uri.parse(cover.uriString))
+                                        .crossfade(true)
+                                        .size(420)
+                                        .build(),
+                                    contentDescription = path,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(path.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${photos.size} · $path", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -383,57 +483,88 @@ fun PhotosScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoGrid(
     items: List<MediaItemEntity>,
-    onOpenAtIndex: (Int) -> Unit
+    columns: Int,
+    selectedUris: Set<String>,
+    onClickItem: (Int) -> Unit,
+    onLongClickItem: (String) -> Unit
 ) {
     val context = LocalContext.current
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 104.dp),
+        columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+        contentPadding = PaddingValues(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         itemsIndexed(items, key = { _, item -> item.uriString }) { idx, item ->
+            val selected = item.uriString in selectedUris
+            val imgScale by animateFloatAsState(if (selected) 0.88f else 1f, label = "selScale")
+            val badgeBg by animateColorAsState(
+                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                label = "badgeBg"
+            )
             Box(
                 modifier = Modifier
                     .aspectRatio(1f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onOpenAtIndex(idx) }
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .combinedClickable(
+                        onClick = { onClickItem(idx) },
+                        onLongClick = { onLongClickItem(item.uriString) }
+                    )
             ) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(Uri.parse(item.uriString))
-                        .size(280)
+                        .size(if (columns >= 5) 200 else 300)
                         .crossfade(true)
                         .build(),
                     contentDescription = item.displayName,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scale(imgScale)
                 )
-                if (item.isFavorite) {
+                if (item.isFavorite && !selected) {
                     Icon(
                         Icons.Rounded.Favorite,
                         contentDescription = "Favorite",
-                        tint = Color(0xFFEF4444),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(5.dp)
-                            .size(16.dp)
-                    )
-                }
-                if (item.extension.equals("gif", true)) {
-                    Box(
+                        tint = Color.White,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
+                            .padding(5.dp)
+                            .size(14.dp)
+                    )
+                }
+                if (item.extension.equals("gif", true) && !selected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
                             .padding(4.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .background(Color.Black.copy(alpha = 0.6f))
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
                         Text("GIF", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
+                }
+                if (selectedUris.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(badgeBg)
+                            .border(1.5.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
@@ -449,9 +580,9 @@ fun PermissionBanner(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier.padding(12.dp),

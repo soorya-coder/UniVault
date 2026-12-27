@@ -321,12 +321,14 @@ private fun UniVaultRoot(
                     HomeScreen(
                         repository = container.repository,
                         mediaRepository = container.mediaRepository,
+                        safRepository = container.safRepository,
                         onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
                         onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
                         onOpenFolder = { folderId -> navController.navigate(NavRoutes.filesInFolder(folderId)) },
                         onOpenCategory = { cat -> navController.navigate(NavRoutes.categoryDetail(cat.name)) },
                         onOpenPhotos = { navController.navigate(NavRoutes.PHOTOS) },
                         onOpenVideos = { navController.navigate(NavRoutes.VIDEOS) },
+                        onOpenMusic = { navController.navigate(NavRoutes.MUSIC) },
                         onOpenPhotoViewer = { navController.navigate(NavRoutes.PHOTO_VIEWER) },
                         onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) },
                         onImportPicker = {
@@ -358,7 +360,8 @@ private fun UniVaultRoot(
                         onImportPicker = { folderId ->
                             importTargetFolderForPicker = folderId
                             safPickerLauncher.launch(arrayOf("*/*"))
-                        }
+                        },
+                        onOpenPhotoCollection = { navController.navigate(NavRoutes.PHOTO_VIEWER) }
                     )
                 }
 
@@ -439,9 +442,12 @@ private fun UniVaultRoot(
             composable(NavRoutes.SEARCH) {
                 SearchScreen(
                     repository = container.repository,
+                    mediaRepository = container.mediaRepository,
                     onBack = { navController.popBackStack() },
                     onOpenFile = { fileId -> navController.navigate(NavRoutes.viewer(fileId)) },
-                    onOpenFolder = { folderId -> navController.navigate(NavRoutes.filesInFolder(folderId)) }
+                    onOpenFolder = { folderId -> navController.navigate(NavRoutes.filesInFolder(folderId)) },
+                    onOpenDeviceFile = { uri, mime, name -> openDeviceUriSmart(uri, mime, name) },
+                    onOpenPhotoCollection = { navController.navigate(NavRoutes.PHOTO_VIEWER) }
                 )
             }
 
