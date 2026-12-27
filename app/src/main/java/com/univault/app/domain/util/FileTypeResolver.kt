@@ -81,7 +81,18 @@ object FileTypeResolver {
             ext in imageExtensions || mimeType?.startsWith("image/") == true -> ViewerType.IMAGE
             ext in videoExtensions || ext in audioExtensions ||
                 mimeType?.startsWith("video/") == true || mimeType?.startsWith("audio/") == true -> ViewerType.MEDIA_INFO
-            ext in codeExtensions || mimeType?.startsWith("text/") == true -> ViewerType.CODE_TEXT
+            ext in codeExtensions ||
+                mimeType?.startsWith("text/") == true ||
+                mimeType in setOf(
+                    "application/javascript",
+                    "application/x-javascript",
+                    "application/ecmascript",
+                    "application/typescript",
+                    "application/x-python-code",
+                    "application/x-sh",
+                    "application/x-yaml",
+                    "application/sql"
+                ) -> ViewerType.CODE_TEXT
             else -> ViewerType.UNSUPPORTED
         }
     }
