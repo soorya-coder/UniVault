@@ -14,17 +14,32 @@ android {
         applicationId = "com.univault.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.1.0"
+        versionCode = 6
+        versionName = "3.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    val releaseKeystore = rootProject.file("univault-release.jks")
+    signingConfigs {
+        if (releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("UNIVAULT_STORE_PASSWORD") ?: "univault123"
+                keyAlias = System.getenv("UNIVAULT_KEY_ALIAS") ?: "univault"
+                keyPassword = System.getenv("UNIVAULT_KEY_PASSWORD") ?: "univault123"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (releaseKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

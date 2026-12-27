@@ -39,6 +39,7 @@ object NavRoutes {
     const val CATEGORIES = "categories"
     const val CATEGORY_DETAIL = "category/{category}"
     const val FAVORITES = "favorites"
+    const val TRASH = "trash"
     const val SETTINGS = "settings"
     const val SEARCH = "search"
     const val IMPORT = "import"

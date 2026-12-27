@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,9 +31,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -41,20 +46,25 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -62,6 +72,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -142,6 +153,15 @@ fun FilesScreen(
     var selectedFolderIds by remember { mutableStateOf(setOf<Long>()) }
     val inSelectionMode = selectedFileIds.isNotEmpty() || selectedFolderIds.isNotEmpty()
 
+    // Cut / Copy clipboard state for navigating to another folder and tapping Paste Here
+    var pendingCutFileIds by remember { mutableStateOf(setOf<Long>()) }
+    var pendingCutFolderIds by remember { mutableStateOf(setOf<Long>()) }
+    var pendingCopyFileIds by remember { mutableStateOf(setOf<Long>()) }
+    val hasClipboard = pendingCutFileIds.isNotEmpty() || pendingCutFolderIds.isNotEmpty() || pendingCopyFileIds.isNotEmpty()
+
+    var contextTargetFile by remember { mutableStateOf<FileItem?>(null) }
+    var contextTargetFolder by remember { mutableStateOf<FolderItem?>(null) }
+
     var showSortMenu by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -211,13 +231,48 @@ fun FilesScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            val allFilesSelected = selectedFileIds.size == visibleFiles.size &&
+                                selectedFolderIds.size == visibleFolders.size
+                            if (allFilesSelected) {
+                                selectedFileIds = emptySet()
+                                selectedFolderIds = emptySet()
+                            } else {
+                                selectedFileIds = visibleFiles.map { it.id }.toSet()
+                                selectedFolderIds = visibleFolders.map { it.id }.toSet()
+                            }
+                        }) {
+                            Icon(Icons.Rounded.SelectAll, contentDescription = "Select all")
+                        }
                         if (selectedFileIds.isNotEmpty()) {
-                            IconButton(onClick = { showCopySheet = true }) {
+                            IconButton(onClick = {
+                                pendingCutFileIds = emptySet()
+                                pendingCutFolderIds = emptySet()
+                                pendingCopyFileIds = selectedFileIds
+                                selectedFileIds = emptySet()
+                                selectedFolderIds = emptySet()
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Copied ${pendingCopyFileIds.size} file(s). Open a folder and tap Paste.")
+                                }
+                            }) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy")
                             }
                             IconButton(onClick = { showCreateZipDialog = true }) {
                                 Icon(Icons.Rounded.FolderZip, contentDescription = "Create ZIP")
                             }
+                        }
+                        IconButton(onClick = {
+                            pendingCopyFileIds = emptySet()
+                            pendingCutFileIds = selectedFileIds
+                            pendingCutFolderIds = selectedFolderIds
+                            val total = pendingCutFileIds.size + pendingCutFolderIds.size
+                            selectedFileIds = emptySet()
+                            selectedFolderIds = emptySet()
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Cut $total item(s). Open destination folder and tap Paste.")
+                            }
+                        }) {
+                            Icon(Icons.Rounded.ContentCut, contentDescription = "Cut")
                         }
                         IconButton(onClick = { showMoveSheet = true }) {
                             Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = "Move")
@@ -230,7 +285,7 @@ fun FilesScreen(
                                 showUndoSnackbar(undo)
                             }
                         }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete")
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Move to Trash")
                         }
                     }
                 )
@@ -363,6 +418,68 @@ fun FilesScreen(
                 onNavigate = { targetId -> currentFolderId = targetId }
             )
 
+            AnimatedVisibility(visible = hasClipboard) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isCut = pendingCutFileIds.isNotEmpty() || pendingCutFolderIds.isNotEmpty()
+                        val count = if (isCut) pendingCutFileIds.size + pendingCutFolderIds.size else pendingCopyFileIds.size
+                        Icon(
+                            if (isCut) Icons.Rounded.ContentCut else Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (isCut) "$count cut item(s)" else "$count copied file(s)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            pendingCutFileIds = emptySet()
+                            pendingCutFolderIds = emptySet()
+                            pendingCopyFileIds = emptySet()
+                        }) {
+                            Text("Cancel")
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Button(onClick = {
+                            val cutFiles = pendingCutFileIds.toList()
+                            val cutFolders = pendingCutFolderIds.toList()
+                            val copyFiles = pendingCopyFileIds.toList()
+                            pendingCutFileIds = emptySet()
+                            pendingCutFolderIds = emptySet()
+                            pendingCopyFileIds = emptySet()
+                            scope.launch {
+                                if (cutFiles.isNotEmpty() || cutFolders.isNotEmpty()) {
+                                    val undo = repository.moveItems(cutFiles, cutFolders, currentFolderId)
+                                    showUndoSnackbar(undo)
+                                } else if (copyFiles.isNotEmpty()) {
+                                    val copied = repository.copyFiles(copyFiles, currentFolderId)
+                                    snackbarHostState.showSnackbar("Pasted $copied file(s)")
+                                }
+                            }
+                        }) {
+                            Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Paste")
+                        }
+                    }
+                }
+            }
+
             if (visibleFolders.isEmpty() && visibleFiles.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Rounded.FolderOpen,
@@ -390,7 +507,7 @@ fun FilesScreen(
                                 }
                             },
                             onLongClick = {
-                                selectedFolderIds = if (selected) selectedFolderIds - folder.id else selectedFolderIds + folder.id
+                                contextTargetFolder = folder
                             },
                             onRename = { renameTargetFolder = folder },
                             onCustomize = { editFolderAppearance = folder },
@@ -426,7 +543,7 @@ fun FilesScreen(
                                 }
                             },
                             onLongClick = {
-                                selectedFileIds = if (selected) selectedFileIds - file.id else selectedFileIds + file.id
+                                contextTargetFile = file
                             },
                             onToggleFavorite = {
                                 scope.launch { repository.setFavorite(file.id, !file.isFavorite) }
@@ -474,7 +591,7 @@ fun FilesScreen(
                                         }
                                     },
                                     onLongClick = {
-                                        selectedFolderIds = if (selected) selectedFolderIds - folder.id else selectedFolderIds + folder.id
+                                        contextTargetFolder = folder
                                     }
                                 ),
                             shape = RoundedCornerShape(16.dp),
@@ -508,7 +625,7 @@ fun FilesScreen(
                                         }
                                     },
                                     onLongClick = {
-                                        selectedFileIds = if (selected) selectedFileIds - file.id else selectedFileIds + file.id
+                                        contextTargetFile = file
                                     }
                                 ),
                             shape = RoundedCornerShape(16.dp),
@@ -671,6 +788,209 @@ fun FilesScreen(
                 selectedFileIds = emptySet()
                 scope.launch { snackbarHostState.showSnackbar("Creating $zipName in background...") }
             }
+        )
+    }
+
+    contextTargetFile?.let { file ->
+        ModalBottomSheet(onDismissRequest = { contextTargetFile = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.univault.app.ui.components.SmartFileIcon(
+                        fileName = file.name,
+                        mimeType = file.mimeType,
+                        thumbnailUri = file.storagePath,
+                        size = 40.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            file.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${FileTypeResolver.formatSize(file.sizeBytes)} · ${formatTimestamp(file.modifiedAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                ContextSheetRow(Icons.Rounded.SelectAll, "Select / Select More") {
+                    contextTargetFile = null
+                    selectedFileIds = selectedFileIds + file.id
+                }
+                ContextSheetRow(Icons.Rounded.OpenInNew, "Open") {
+                    contextTargetFile = null
+                    onOpenFile(file.id)
+                }
+                if (file.extension.lowercase() in setOf(
+                        "txt", "md", "json", "xml", "csv", "log", "kt", "java", "py", "js", "ts",
+                        "html", "css", "yaml", "yml", "sql", "c", "cpp", "h", "cs", "php", "go",
+                        "rs", "sh", "bat", "properties", "gradle", "ini", "toml", "conf"
+                    )
+                ) {
+                    ContextSheetRow(Icons.Rounded.Edit, "Edit") {
+                        contextTargetFile = null
+                        onOpenFile(file.id)
+                    }
+                }
+                ContextSheetRow(Icons.Rounded.ContentCopy, "Copy") {
+                    contextTargetFile = null
+                    pendingCutFileIds = emptySet()
+                    pendingCutFolderIds = emptySet()
+                    pendingCopyFileIds = setOf(file.id)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Copied \"${file.name}\". Open a folder and tap Paste.")
+                    }
+                }
+                ContextSheetRow(Icons.Rounded.ContentCut, "Cut") {
+                    contextTargetFile = null
+                    pendingCopyFileIds = emptySet()
+                    pendingCutFileIds = setOf(file.id)
+                    pendingCutFolderIds = emptySet()
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Cut \"${file.name}\". Open destination folder and tap Paste.")
+                    }
+                }
+                ContextSheetRow(Icons.Rounded.DriveFileRenameOutline, "Rename") {
+                    contextTargetFile = null
+                    renameTargetFile = file
+                }
+                ContextSheetRow(Icons.Rounded.CreateNewFolder, "New Folder") {
+                    contextTargetFile = null
+                    showCreateFolderDialog = true
+                }
+                ContextSheetRow(Icons.Rounded.Share, "Share") {
+                    contextTargetFile = null
+                    runCatching {
+                        context.startActivity(repository.storage.buildShareIntent(File(file.storagePath), file.mimeType, file.name))
+                    }
+                }
+                ContextSheetRow(Icons.Rounded.Info, "Details") {
+                    contextTargetFile = null
+                    detailsTargetFile = file
+                }
+                ContextSheetRow(
+                    Icons.Rounded.DeleteOutline,
+                    "Move to Trash (30 days)",
+                    tint = MaterialTheme.colorScheme.error
+                ) {
+                    contextTargetFile = null
+                    scope.launch { showUndoSnackbar(repository.deleteItems(listOf(file.id), emptyList())) }
+                }
+            }
+        }
+    }
+
+    contextTargetFolder?.let { folder ->
+        ModalBottomSheet(onDismissRequest = { contextTargetFolder = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.univault.app.ui.components.IosFolderGlyph(folder.colorHex, folder.iconKey, 40.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            folder.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${folder.itemCount} items",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                ContextSheetRow(Icons.Rounded.SelectAll, "Select / Select More") {
+                    contextTargetFolder = null
+                    selectedFolderIds = selectedFolderIds + folder.id
+                }
+                ContextSheetRow(Icons.Rounded.FolderOpen, "Open") {
+                    contextTargetFolder = null
+                    currentFolderId = folder.id
+                }
+                ContextSheetRow(Icons.Rounded.ContentCut, "Cut") {
+                    contextTargetFolder = null
+                    pendingCopyFileIds = emptySet()
+                    pendingCutFileIds = emptySet()
+                    pendingCutFolderIds = setOf(folder.id)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Cut \"${folder.name}\". Open destination folder and tap Paste.")
+                    }
+                }
+                ContextSheetRow(Icons.Rounded.DriveFileRenameOutline, "Rename") {
+                    contextTargetFolder = null
+                    renameTargetFolder = folder
+                }
+                ContextSheetRow(Icons.Rounded.Edit, "Color & Icon") {
+                    contextTargetFolder = null
+                    editFolderAppearance = folder
+                }
+                ContextSheetRow(Icons.Rounded.CreateNewFolder, "New Folder") {
+                    contextTargetFolder = null
+                    showCreateFolderDialog = true
+                }
+                ContextSheetRow(
+                    Icons.Rounded.DeleteOutline,
+                    "Move to Trash (30 days)",
+                    tint = MaterialTheme.colorScheme.error
+                ) {
+                    contextTargetFolder = null
+                    scope.launch { showUndoSnackbar(repository.deleteItems(emptyList(), listOf(folder.id))) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContextSheetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = tint
         )
     }
 }

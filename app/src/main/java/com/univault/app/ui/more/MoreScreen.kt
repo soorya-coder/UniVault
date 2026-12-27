@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -57,6 +58,7 @@ fun MoreScreen(
     safRepository: SafRepository,
     onOpenCategories: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenTrash: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -105,6 +107,8 @@ fun MoreScreen(
                         MoreItemRow(Icons.Rounded.Category, "Categories", "Browse Vault files by document type", onOpenCategories)
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         MoreItemRow(Icons.Rounded.Favorite, "Favorites", "Starred documents, code, and media", onOpenFavorites)
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        MoreItemRow(Icons.Rounded.DeleteOutline, "Recently Deleted (Trash)", "Deleted items kept for 30 days", onOpenTrash)
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         MoreItemRow(Icons.Rounded.Search, "Global Search", "Search across Vault & indexed files", onOpenSearch)
                     }

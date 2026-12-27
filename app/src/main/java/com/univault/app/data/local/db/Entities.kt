@@ -20,6 +20,7 @@ data class VaultFolderEntity(
     val iconKey: String = "folder",
     val isHidden: Boolean = false,
     val isTrashed: Boolean = false,
+    val trashedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastAccessedAt: Long = System.currentTimeMillis()
 )
@@ -46,6 +47,7 @@ data class VaultFileEntity(
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val isTrashed: Boolean = false,
+    val trashedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val modifiedAt: Long = System.currentTimeMillis(),
     val lastOpenedAt: Long? = null,

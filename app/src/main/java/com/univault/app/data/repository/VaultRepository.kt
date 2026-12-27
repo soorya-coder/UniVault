@@ -391,18 +391,53 @@ class VaultRepository(
         }
         folderIds.forEach { collectDescendants(it) }
 
-        if (allFileIds.isNotEmpty()) fileDao.setTrashed(allFileIds.toList(), true)
-        if (allFolderIds.isNotEmpty()) folderDao.setTrashed(allFolderIds.toList(), true)
+        val now = System.currentTimeMillis()
+        if (allFileIds.isNotEmpty()) fileDao.setTrashed(allFileIds.toList(), true, now)
+        if (allFolderIds.isNotEmpty()) folderDao.setTrashed(allFolderIds.toList(), true, now)
 
         val total = fileIds.size + folderIds.size
-        UndoAction.DeleteFiles("Deleted $total item(s)", allFileIds.toList(), allFolderIds.toList())
+        UndoAction.DeleteFiles("Moved $total item(s) to Trash (30 days)", allFileIds.toList(), allFolderIds.toList())
+    }
+
+    fun observeTrashedFiles(): Flow<List<VaultFileEntity>> = fileDao.observeTrashedFiles()
+    fun observeTrashedFolders(): Flow<List<VaultFolderEntity>> = folderDao.observeTrashedFolders()
+
+    suspend fun restoreFromTrash(fileIds: List<Long>, folderIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (fileIds.isNotEmpty()) fileDao.setTrashed(fileIds, false, null)
+        if (folderIds.isNotEmpty()) folderDao.setTrashed(folderIds, false, null)
+    }
+
+    suspend fun permanentlyDelete(fileIds: List<Long>, folderIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (fileIds.isNotEmpty()) {
+            fileDao.getByIds(fileIds).forEach { storage.deleteFile(it.storagePath) }
+            fileDao.deleteByIds(fileIds)
+        }
+        if (folderIds.isNotEmpty()) {
+            folderDao.deleteByIds(folderIds)
+        }
+    }
+
+    suspend fun emptyTrash(fileIds: List<Long>, folderIds: List<Long>) = permanentlyDelete(fileIds, folderIds)
+
+    suspend fun purgeExpiredTrash(retentionDays: Long = 30L): Int = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - (retentionDays * 24L * 60L * 60L * 1000L)
+        val expiredFiles = fileDao.getExpiredTrashed(cutoff)
+        val expiredFolders = folderDao.getExpiredTrashed(cutoff)
+        if (expiredFiles.isNotEmpty()) {
+            expiredFiles.forEach { storage.deleteFile(it.storagePath) }
+            fileDao.deleteByIds(expiredFiles.map { it.id })
+        }
+        if (expiredFolders.isNotEmpty()) {
+            folderDao.deleteByIds(expiredFolders.map { it.id })
+        }
+        expiredFiles.size + expiredFolders.size
     }
 
     suspend fun performUndo(action: UndoAction) = withContext(Dispatchers.IO) {
         when (action) {
             is UndoAction.DeleteFiles -> {
-                if (action.fileIds.isNotEmpty()) fileDao.setTrashed(action.fileIds, false)
-                if (action.folderIds.isNotEmpty()) folderDao.setTrashed(action.folderIds, false)
+                if (action.fileIds.isNotEmpty()) fileDao.setTrashed(action.fileIds, false, null)
+                if (action.folderIds.isNotEmpty()) folderDao.setTrashed(action.folderIds, false, null)
             }
             is UndoAction.MoveFiles -> {
                 action.previousFileFolders.forEach { (id, prevFolder) ->

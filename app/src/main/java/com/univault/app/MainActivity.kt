@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -25,8 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -58,11 +61,14 @@ import com.univault.app.ui.photos.PhotosScreen
 import com.univault.app.ui.search.SearchScreen
 import com.univault.app.ui.settings.SettingsScreen
 import com.univault.app.ui.theme.UniVaultTheme
+import com.univault.app.ui.trash.TrashScreen
 import com.univault.app.ui.video.FloatingPopupVideoOverlay
 import com.univault.app.ui.video.VideoPlayerScreen
 import com.univault.app.ui.video.VideosScreen
 import com.univault.app.ui.viewer.UnifiedViewerScreen
 import com.univault.app.ui.viewer.UriDocumentViewerScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -81,6 +87,9 @@ class MainActivity : ComponentActivity() {
         val container = (application as UniVaultApp).container
         if (MediaPermissionHelper.hasAnyMediaAccess(this)) {
             MediaIndexWorker.enqueueScan(this)
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { container.repository.purgeExpiredTrash(retentionDays = 30L) }
         }
 
         setContent {
@@ -310,6 +319,7 @@ private fun UniVaultRoot(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 Column {
                     if (showMiniPlayer) {
@@ -318,7 +328,10 @@ private fun UniVaultRoot(
                         )
                     }
                     if (showBottomBar) {
-                        NavigationBar {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
                             BottomNavDestination.entries.forEach { dest ->
                                 val selected = currentRoute == dest.route ||
                                     (dest == BottomNavDestination.FILES && currentRoute == NavRoutes.FILES_WITH_FOLDER)
@@ -432,8 +445,16 @@ private fun UniVaultRoot(
                     safRepository = container.safRepository,
                     onOpenCategories = { navController.navigate(NavRoutes.CATEGORIES) },
                     onOpenFavorites = { navController.navigate(NavRoutes.FAVORITES) },
+                    onOpenTrash = { navController.navigate(NavRoutes.TRASH) },
                     onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
                     onOpenSettings = { navController.navigate(NavRoutes.SETTINGS) }
+                )
+            }
+
+            composable(NavRoutes.TRASH) {
+                TrashScreen(
+                    repository = container.repository,
+                    onBack = { navController.popBackStack() }
                 )
             }
 

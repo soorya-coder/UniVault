@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SafRootEntity::class,
         PlaybackHistoryEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class UniVaultDatabase : RoomDatabase() {
@@ -98,6 +98,13 @@ abstract class UniVaultDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `folders` ADD COLUMN `trashedAt` INTEGER")
+                db.execSQL("ALTER TABLE `files` ADD COLUMN `trashedAt` INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): UniVaultDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -105,7 +112,7 @@ abstract class UniVaultDatabase : RoomDatabase() {
                     UniVaultDatabase::class.java,
                     "univault.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

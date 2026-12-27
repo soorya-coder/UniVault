@@ -48,8 +48,14 @@ interface FolderDao {
     @Query("UPDATE folders SET parentId = :newParentId WHERE id = :id")
     suspend fun move(id: Long, newParentId: Long?)
 
-    @Query("UPDATE folders SET isTrashed = :trashed WHERE id IN (:ids)")
-    suspend fun setTrashed(ids: List<Long>, trashed: Boolean)
+    @Query("SELECT * FROM folders WHERE isTrashed = 1 ORDER BY trashedAt DESC")
+    fun observeTrashedFolders(): Flow<List<VaultFolderEntity>>
+
+    @Query("UPDATE folders SET isTrashed = :trashed, trashedAt = :trashedAt WHERE id IN (:ids)")
+    suspend fun setTrashed(ids: List<Long>, trashed: Boolean, trashedAt: Long? = if (trashed) System.currentTimeMillis() else null)
+
+    @Query("SELECT * FROM folders WHERE isTrashed = 1 AND trashedAt IS NOT NULL AND trashedAt < :cutoffMs")
+    suspend fun getExpiredTrashed(cutoffMs: Long): List<VaultFolderEntity>
 
     @Query("DELETE FROM folders WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
@@ -134,8 +140,14 @@ interface FileDao {
     @Query("UPDATE files SET sizeBytes = :sizeBytes, modifiedAt = :modifiedAt WHERE id = :id")
     suspend fun updateFileStats(id: Long, sizeBytes: Long, modifiedAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE files SET isTrashed = :trashed WHERE id IN (:ids)")
-    suspend fun setTrashed(ids: List<Long>, trashed: Boolean)
+    @Query("SELECT * FROM files WHERE isTrashed = 1 ORDER BY trashedAt DESC")
+    fun observeTrashedFiles(): Flow<List<VaultFileEntity>>
+
+    @Query("SELECT * FROM files WHERE isTrashed = 1 AND trashedAt IS NOT NULL AND trashedAt < :cutoffMs")
+    suspend fun getExpiredTrashed(cutoffMs: Long): List<VaultFileEntity>
+
+    @Query("UPDATE files SET isTrashed = :trashed, trashedAt = :trashedAt WHERE id IN (:ids)")
+    suspend fun setTrashed(ids: List<Long>, trashed: Boolean, trashedAt: Long? = if (trashed) System.currentTimeMillis() else null)
 
     @Query("DELETE FROM files WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
