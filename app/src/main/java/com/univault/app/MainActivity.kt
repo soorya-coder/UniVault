@@ -10,10 +10,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -25,7 +35,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -320,38 +332,80 @@ private fun UniVaultRoot(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .navigationBarsPadding()
+                ) {
                     if (showMiniPlayer) {
                         MiniMusicPlayerBar(
                             onExpand = { navController.navigate(NavRoutes.MUSIC_PLAYER) }
                         )
                     }
                     if (showBottomBar) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceAround
                         ) {
                             BottomNavDestination.entries.forEach { dest ->
                                 val selected = currentRoute == dest.route ||
                                     (dest == BottomNavDestination.FILES && currentRoute == NavRoutes.FILES_WITH_FOLDER)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        navController.navigate(dest.route) {
-                                            popUpTo(NavRoutes.HOME) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
+                                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            if (dest == BottomNavDestination.HOME) {
+                                                val popped = navController.popBackStack(NavRoutes.HOME, inclusive = false)
+                                                if (!popped) {
+                                                    navController.navigate(NavRoutes.HOME) {
+                                                        popUpTo(NavRoutes.HOME) { inclusive = true }
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                            } else if (!selected) {
+                                                navController.navigate(dest.route) {
+                                                    popUpTo(NavRoutes.HOME) { saveState = false }
+                                                    launchSingleTop = true
+                                                    restoreState = false
+                                                }
+                                            }
                                         }
-                                    },
-                                    icon = {
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                else Color.Transparent,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label
+                                            contentDescription = dest.label,
+                                            tint = tint,
+                                            modifier = Modifier.size(20.dp)
                                         )
-                                    },
-                                    label = { Text(dest.label) }
-                                )
+                                    }
+                                    Text(
+                                        text = dest.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tint,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -361,7 +415,7 @@ private fun UniVaultRoot(
             NavHost(
                 navController = navController,
                 startDestination = NavRoutes.HOME,
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
             ) {
                 composable(NavRoutes.HOME) {
                     HomeScreen(
