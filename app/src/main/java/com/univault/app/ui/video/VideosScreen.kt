@@ -168,6 +168,7 @@ fun VideosScreen(
     val tab = VideoTab.entries[selectedTab]
 
     Scaffold(
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(selectedFolder ?: "Videos", maxLines = 1, overflow = TextOverflow.Ellipsis) },

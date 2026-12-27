@@ -50,186 +50,246 @@ import java.io.File
 
 @Composable
 fun DocxViewer(file: File, searchQuery: String) {
-    var blocks by remember(file.absolutePath) { mutableStateOf<List<DocxBlock>?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var doc by remember(file.absolutePath) { mutableStateOf<com.univault.app.data.parser.DocxHtmlDocument?>(null) }
     var error by remember(file.absolutePath) { mutableStateOf<String?>(null) }
-    var fontScale by remember { mutableStateOf(1.0f) }
+    var webViewRef by remember(file.absolutePath) { mutableStateOf<android.webkit.WebView?>(null) }
+    var zoomPct by remember { mutableIntStateOf(100) }
+    var zoomScale by remember { mutableStateOf(1.0f) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    var showJumpDialog by remember { mutableStateOf(false) }
+    var jumpInput by remember { mutableStateOf("1") }
+    var matchInfo by remember { mutableStateOf("") }
 
     LaunchedEffect(file.absolutePath) {
-        OoxmlParser.parseDocx(file)
-            .onSuccess { blocks = it }
+        com.univault.app.data.parser.DocxHtmlConverter.convert(file)
+            .onSuccess { doc = it }
             .onFailure { error = it.message ?: "Unable to preview document" }
+    }
+
+    LaunchedEffect(searchQuery, webViewRef, doc) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (searchQuery.isBlank()) {
+            wv.clearMatches()
+            matchInfo = ""
+        } else {
+            wv.findAllAsync(searchQuery)
+        }
     }
 
     if (error != null) {
         ViewerErrorState(error!!)
-    } else if (blocks == null) {
+    } else if (doc == null) {
         ViewerLoadingState()
     } else {
-        val allBlocks = blocks!!
-        val wordCount = remember(allBlocks) {
-            allBlocks.sumOf { it.text.split(Regex("\\s+")).count { w -> w.isNotBlank() } }
-        }
-        val readMin = maxOf(1, (wordCount + 199) / 200)
-        val visible = remember(allBlocks, searchQuery) {
-            if (searchQuery.isBlank()) allBlocks
-            else allBlocks.filter { it.text.contains(searchQuery, ignoreCase = true) }
-        }
-
-        val isDark = androidx.compose.foundation.isSystemInDarkTheme()
-        val pageBg = if (isDark) androidx.compose.ui.graphics.Color(0xFF141B2D) else androidx.compose.ui.graphics.Color(0xFFFFFFFF)
-        val deskBg = if (isDark) androidx.compose.ui.graphics.Color(0xFF090D18) else androidx.compose.ui.graphics.Color(0xFFE7ECF3)
-        val bodyColor = if (isDark) androidx.compose.ui.graphics.Color(0xFFE2E8F0) else androidx.compose.ui.graphics.Color(0xFF1E293B)
-        val tableBorder = if (isDark) androidx.compose.ui.graphics.Color(0xFF334155) else androidx.compose.ui.graphics.Color(0xFFCBD5E1)
-        val tableHeaderBg = if (isDark) androidx.compose.ui.graphics.Color(0xFF1E3A5F) else androidx.compose.ui.graphics.Color(0xFFE8F1FD)
-
-        Column(modifier = Modifier.fillMaxSize().background(deskBg)) {
-            // Document Stats & Zoom Bar
+        val loaded = doc!!
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color(0xFFE5E7EB))
+        ) {
+            // Word-like compact document toolbar
             androidx.compose.material3.Surface(
-                tonalElevation = 1.dp,
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 0.dp,
+                shadowElevation = 2.dp,
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text(
-                        text = "$wordCount words · ~${readMin} min read",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        androidx.compose.material3.TextButton(
-                            onClick = { fontScale = (fontScale - 0.1f).coerceAtLeast(0.8f) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) { Text("A−", fontWeight = FontWeight.Bold) }
-                        Text("${(fontScale * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-                        androidx.compose.material3.TextButton(
-                            onClick = { fontScale = (fontScale + 0.1f).coerceAtMost(1.8f) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) { Text("A+", fontWeight = FontWeight.Bold) }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            jumpInput = "1"
+                            showJumpDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            "${loaded.pageCount} pg${if (loaded.pageCount > 1) "s" else ""}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
+                    if (matchInfo.isNotBlank()) {
+                        Text(
+                            matchInfo,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        androidx.compose.material3.TextButton(
+                            onClick = { webViewRef?.findNext(false) },
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) { Text("Prev") }
+                        androidx.compose.material3.TextButton(
+                            onClick = { webViewRef?.findNext(true) },
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) { Text("Next") }
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val next = (zoomScale - 0.15f).coerceAtLeast(0.35f)
+                            zoomScale = next
+                            zoomPct = (next * 100).toInt()
+                            webViewRef?.evaluateJavascript("setZoom($next);", null)
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("−", fontWeight = FontWeight.Bold) }
+                    Text("$zoomPct%", style = MaterialTheme.typography.labelSmall)
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val next = (zoomScale + 0.15f).coerceAtMost(2.5f)
+                            zoomScale = next
+                            zoomPct = (next * 100).toInt()
+                            webViewRef?.evaluateJavascript("setZoom($next);", null)
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("+", fontWeight = FontWeight.Bold) }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            webViewRef?.evaluateJavascript("fitWidth();") { res ->
+                                res?.toFloatOrNull()?.let {
+                                    zoomScale = it
+                                    zoomPct = (it * 100).toInt()
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("Fit W", style = MaterialTheme.typography.labelSmall) }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            webViewRef?.evaluateJavascript("fitPage();") { res ->
+                                res?.toFloatOrNull()?.let {
+                                    zoomScale = it
+                                    zoomPct = (it * 100).toInt()
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("Fit Pg", style = MaterialTheme.typography.labelSmall) }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val wv = webViewRef ?: return@TextButton
+                            val pm = context.getSystemService(android.content.Context.PRINT_SERVICE) as? android.print.PrintManager
+                            pm?.print(
+                                file.nameWithoutExtension,
+                                wv.createPrintDocumentAdapter(file.nameWithoutExtension),
+                                android.print.PrintAttributes.Builder().build()
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("Print", style = MaterialTheme.typography.labelSmall) }
+                    androidx.compose.material3.TextButton(
+                        onClick = { showInfoDialog = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("Info", style = MaterialTheme.typography.labelSmall) }
                 }
             }
 
-            // Elevated Paper Page Canvas
-            SelectionContainer {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
-                ) {
-                    item {
-                        androidx.compose.material3.Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = pageBg,
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 22.dp, vertical = 26.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                visible.forEach { block ->
-                                    when {
-                                        block.isHeading -> {
-                                            val sizeSp = when (block.headingLevel) {
-                                                1 -> 22f * fontScale
-                                                2 -> 18f * fontScale
-                                                else -> 15.5f * fontScale
-                                            }
-                                            Spacer(modifier = Modifier.height(if (block.headingLevel == 1) 6.dp else 4.dp))
-                                            Text(
-                                                text = block.text,
-                                                fontSize = androidx.compose.ui.unit.TextUnit(sizeSp, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                lineHeight = androidx.compose.ui.unit.TextUnit(sizeSp * 1.3f, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            if (block.headingLevel == 1) {
-                                                androidx.compose.material3.HorizontalDivider(
-                                                    thickness = 1.dp,
-                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                                )
-                                            }
-                                        }
-                                        block.isTableRow -> {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .border(0.6.dp, tableBorder)
-                                                    .background(
-                                                        if (block.isTableHeader) tableHeaderBg
-                                                        else androidx.compose.ui.graphics.Color.Transparent
-                                                    )
-                                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                block.cells.forEach { cell ->
-                                                    Text(
-                                                        text = cell,
-                                                        fontSize = androidx.compose.ui.unit.TextUnit(13f * fontScale, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                        lineHeight = androidx.compose.ui.unit.TextUnit(18f * fontScale, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                        fontWeight = if (block.isTableHeader) FontWeight.Bold else FontWeight.Normal,
-                                                        color = bodyColor,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        else -> {
-                                            val styledText = androidx.compose.ui.text.buildAnnotatedString {
-                                                if (block.runs.isNotEmpty()) {
-                                                    block.runs.forEach { r ->
-                                                        val style = androidx.compose.ui.text.SpanStyle(
-                                                            fontWeight = if (r.bold) FontWeight.Bold else FontWeight.Normal,
-                                                            fontStyle = if (r.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
-                                                            textDecoration = if (r.underline) androidx.compose.ui.text.style.TextDecoration.Underline else androidx.compose.ui.text.style.TextDecoration.None
-                                                        )
-                                                        pushStyle(style)
-                                                        append(r.text)
-                                                        pop()
-                                                    }
-                                                } else {
-                                                    append(block.text)
-                                                }
-                                            }
-                                            val isMatch = searchQuery.isNotBlank() && block.text.contains(searchQuery, ignoreCase = true)
-                                            val highlightMod = if (isMatch) {
-                                                Modifier.background(
-                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                                    RoundedCornerShape(4.dp)
-                                                ).padding(horizontal = 4.dp, vertical = 2.dp)
-                                            } else Modifier
-                                            Row(modifier = Modifier.fillMaxWidth().then(highlightMod)) {
-                                                if (block.isBullet) {
-                                                    Text(
-                                                        "•  ",
-                                                        fontSize = androidx.compose.ui.unit.TextUnit(14.5f * fontScale, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
-                                                Text(
-                                                    text = styledText,
-                                                    fontSize = androidx.compose.ui.unit.TextUnit(14.5f * fontScale, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                    lineHeight = androidx.compose.ui.unit.TextUnit(22f * fontScale, androidx.compose.ui.unit.TextUnitType.Sp),
-                                                    color = bodyColor,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                        }
+            // Sandboxed strictly-offline paginated WebView (white pages on neutral grey canvas)
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    android.webkit.WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.parseColor("#E5E7EB"))
+                        settings.javaScriptEnabled = true
+                        settings.blockNetworkLoads = true
+                        settings.blockNetworkImage = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.setSupportZoom(true)
+                        setFindListener { activeOrdinal, numberOfMatches, _ ->
+                            matchInfo = if (numberOfMatches > 0) "${activeOrdinal + 1}/$numberOfMatches" else "0/0"
+                        }
+                        webViewClient = object : android.webkit.WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: android.webkit.WebView?,
+                                request: android.webkit.WebResourceRequest?
+                            ): Boolean = true // keep offline, never navigate externally
+
+                            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                view?.evaluateJavascript("fitWidth();") { res ->
+                                    res?.toFloatOrNull()?.let {
+                                        zoomScale = it
+                                        zoomPct = (it * 100).toInt()
                                     }
                                 }
                             }
                         }
+                        loadDataWithBaseURL(null, loaded.html, "text/html", "UTF-8", null)
+                        webViewRef = this
                     }
+                },
+                onRelease = { wv ->
+                    wv.stopLoading()
+                    wv.destroy()
+                    if (webViewRef == wv) webViewRef = null
                 }
-            }
+            )
+        }
+
+        if (showInfoDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showInfoDialog = false },
+                title = { Text("Document Info") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("File: ${file.name}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Size: ${com.univault.app.domain.util.FileTypeResolver.formatSize(file.length())}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Pages: ${loaded.pageCount}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Words: ${loaded.wordCount}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Page Layout: ${loaded.pageSizeLabel}", style = MaterialTheme.typography.bodyMedium)
+                        loaded.title?.let { Text("Title: $it", style = MaterialTheme.typography.bodyMedium) }
+                        loaded.author?.let { Text("Author: $it", style = MaterialTheme.typography.bodyMedium) }
+                        Text(
+                            "Detected: " + listOfNotNull(
+                                if (loaded.hasTables) "Tables" else null,
+                                if (loaded.hasImages) "Images" else null,
+                                if (loaded.hasHeadersOrFooters) "Headers/Footers" else null
+                            ).ifEmpty { listOf("Formatted text") }.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { showInfoDialog = false }) { Text("Close") }
+                }
+            )
+        }
+
+        if (showJumpDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showJumpDialog = false },
+                title = { Text("Go to Page (1–${loaded.pageCount})") },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = jumpInput,
+                        onValueChange = { jumpInput = it.filter(Char::isDigit) },
+                        singleLine = true,
+                        label = { Text("Page number") }
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        val p = jumpInput.toIntOrNull()?.coerceIn(1, loaded.pageCount) ?: 1
+                        webViewRef?.evaluateJavascript("scrollToPage($p);", null)
+                        showJumpDialog = false
+                    }) { Text("Go") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showJumpDialog = false }) { Text("Cancel") }
+                }
+            )
         }
     }
 }

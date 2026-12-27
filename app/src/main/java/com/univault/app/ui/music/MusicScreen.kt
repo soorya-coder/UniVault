@@ -157,6 +157,7 @@ fun MusicScreen(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(activeDrillDown ?: "Music", maxLines = 1, overflow = TextOverflow.Ellipsis) },

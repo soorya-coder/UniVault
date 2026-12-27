@@ -116,14 +116,17 @@ fun HomeScreen(
 
     val isDark = androidx.compose.foundation.isSystemInDarkTheme()
     Scaffold(
-        containerColor = Color.Transparent
+        containerColor = Color.Transparent,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(UniVaultColors.ambientBackgroundBrush(isDark))
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(UniVaultColors.ambientBackgroundBrush(isDark))
                 .padding(padding),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // iOS Files Large Title Header + Search Pill
