@@ -6,6 +6,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -14,25 +15,25 @@ import androidx.compose.ui.unit.sp
 import com.univault.app.domain.model.ThemeMode
 
 object UniVaultColors {
-    // iOS-inspired system accents
-    val BlueLight = Color(0xFF007AFF)
-    val BlueDark = Color(0xFF0A84FF)
+    // Glassmorphic blue-indigo-cyan accent palette
+    val BlueLight = Color(0xFF0A84FF)
+    val BlueDark = Color(0xFF38BDF8)
     val RedLight = Color(0xFFFF3B30)
-    val RedDark = Color(0xFFFF453A)
+    val RedDark = Color(0xFFFF5A5F)
     val GreenLight = Color(0xFF34C759)
     val GreenDark = Color(0xFF30D158)
-    val Orange = Color(0xFFFF9500)
-    val Indigo = Color(0xFF5856D6)
-    val Teal = Color(0xFF5AC8FA)
-    val Purple = Color(0xFFAF52DE)
-    val Pink = Color(0xFFFF2D55)
-    val Yellow = Color(0xFFFFCC00)
+    val Orange = Color(0xFFFF9F0A)
+    val Indigo = Color(0xFF6366F1)
+    val Teal = Color(0xFF22D3EE)
+    val Purple = Color(0xFFA855F7)
+    val Pink = Color(0xFFF43F5E)
+    val Yellow = Color(0xFFFACC15)
 
     // File type semantic colors
-    val Pdf = Color(0xFFE53935)
-    val Word = Color(0xFF2B579A)
-    val Excel = Color(0xFF217346)
-    val PowerPoint = Color(0xFFD24726)
+    val Pdf = Color(0xFFEF4444)
+    val Word = Color(0xFF2563EB)
+    val Excel = Color(0xFF16A34A)
+    val PowerPoint = Color(0xFFEA580C)
     val Python = Color(0xFF3776AB)
     val PythonGold = Color(0xFFFFD43B)
     val Java = Color(0xFFED8B00)
@@ -40,58 +41,100 @@ object UniVaultColors {
     val JavaScript = Color(0xFFF7DF1E)
     val TypeScript = Color(0xFF3178C6)
     val Archive = Color(0xFFF59E0B)
-    val Notebook = Color(0xFFF37626)
+    val Notebook = Color(0xFFF97316)
+
+    fun ambientBackgroundBrush(isDark: Boolean): Brush = if (isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF0B1224),
+                Color(0xFF070B16),
+                Color(0xFF0D1120)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFEEF4FF),
+                Color(0xFFF5F7FC),
+                Color(0xFFEDF2FA)
+            )
+        )
+    }
+
+    fun glassCardFill(isDark: Boolean): Color = if (isDark) {
+        Color(0xFF18223A).copy(alpha = 0.68f)
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = 0.78f)
+    }
+
+    fun glassBorderBrush(isDark: Boolean): Brush = if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.05f),
+                Color(0xFF38BDF8).copy(alpha = 0.16f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color(0xFFCBD5E1).copy(alpha = 0.55f),
+                Color(0xFF93C5FD).copy(alpha = 0.45f)
+            )
+        )
+    }
 }
 
 private val DarkColors = darkColorScheme(
     primary = UniVaultColors.BlueDark,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF0A3059),
-    onPrimaryContainer = Color(0xFFBBDFFF),
+    onPrimary = Color(0xFF041422),
+    primaryContainer = Color(0xFF103252),
+    onPrimaryContainer = Color(0xFFBAE6FD),
     secondary = UniVaultColors.GreenDark,
     onSecondary = Color(0xFF00210A),
     secondaryContainer = Color(0xFF0F3D1E),
     onSecondaryContainer = Color(0xFFA7F3C0),
     tertiary = UniVaultColors.Indigo,
-    background = Color(0xFF000000),       // Deep iOS dark grouped background
-    onBackground = Color(0xFFF2F2F7),
-    surface = Color(0xFF000000),
-    onSurface = Color(0xFFF2F2F7),
-    surfaceVariant = Color(0xFF1C1C1E),   // iOS secondary grouped surface
-    onSurfaceVariant = Color(0xFF98989D),
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF111113),
-    surfaceContainer = Color(0xFF1C1C1E),
-    surfaceContainerHigh = Color(0xFF2C2C2E),
-    surfaceContainerHighest = Color(0xFF3A3A3C),
-    outline = Color(0xFF38383A),
-    outlineVariant = Color(0xFF2C2C2E),
+    background = Color(0xFF080D1A),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0A1020),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF162036),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceContainerLowest = Color(0xFF060A14),
+    surfaceContainerLow = Color(0xFF0F172A),
+    surfaceContainer = Color(0xFF18223A).copy(alpha = 0.78f),
+    surfaceContainerHigh = Color(0xFF202E4A).copy(alpha = 0.85f),
+    surfaceContainerHighest = Color(0xFF2B3B5E),
+    outline = Color(0xFF334155),
+    outlineVariant = Color.White.copy(alpha = 0.10f),
     error = UniVaultColors.RedDark
 )
 
 private val LightColors = lightColorScheme(
     primary = UniVaultColors.BlueLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE5F1FF),
-    onPrimaryContainer = Color(0xFF004088),
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF1E3A8A),
     secondary = UniVaultColors.GreenLight,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3F9E8),
-    onSecondaryContainer = Color(0xFF0B4F20),
+    secondaryContainer = Color(0xFFDCFCE7),
+    onSecondaryContainer = Color(0xFF064E3B),
     tertiary = UniVaultColors.Indigo,
-    background = Color(0xFFF2F2F7),       // Warm iOS light grouped background
-    onBackground = Color(0xFF1C1C1E),
-    surface = Color(0xFFF2F2F7),
-    onSurface = Color(0xFF1C1C1E),
-    surfaceVariant = Color(0xFFFFFFFF),   // Clean white inset grouped cards
-    onSurfaceVariant = Color(0xFF8E8E93),
+    background = Color(0xFFF2F6FC),
+    onBackground = Color(0xFF0F172A),
+    surface = Color(0xFFF4F7FC),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFFFFFFF).copy(alpha = 0.85f),
+    onSurfaceVariant = Color(0xFF64748B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF9F9FB),
-    surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFEFEFF4),
-    surfaceContainerHighest = Color(0xFFE5E5EA),
-    outline = Color(0xFFC6C6C8),
-    outlineVariant = Color(0xFFE5E5EA),
+    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainer = Color(0xFFFFFFFF).copy(alpha = 0.82f),
+    surfaceContainerHigh = Color(0xFFE8EFF9).copy(alpha = 0.88f),
+    surfaceContainerHighest = Color(0xFFDCE6F4),
+    outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFF94A3B8).copy(alpha = 0.25f),
     error = UniVaultColors.RedLight
 )
 

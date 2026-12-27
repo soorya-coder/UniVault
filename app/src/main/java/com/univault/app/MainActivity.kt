@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var pendingImportOpenImmediately by mutableStateOf(false)
     private var pendingImportTargetFolderId by mutableStateOf<Long?>(null)
     private var pendingImportSourceLabel by mutableStateOf("Shared")
+    private var pendingIntentSeq by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,16 +92,18 @@ class MainActivity : ComponentActivity() {
                     container = container,
                     settings = settings,
                     pendingImportFiles = pendingImportFiles,
+                    pendingIntentSeq = pendingIntentSeq,
                     pendingOpenImmediately = pendingImportOpenImmediately,
                     pendingTargetFolderId = pendingImportTargetFolderId,
                     pendingSourceLabel = pendingImportSourceLabel,
                     onStageSafImports = { uris, targetFolder ->
-                        val items = uris.mapNotNull { uri -> buildIncomingItem(uri) }
+                        val items = uris.mapNotNull { uri -> buildIncomingItem(uri, null) }
                         if (items.isNotEmpty()) {
                             pendingImportTargetFolderId = targetFolder
                             pendingImportOpenImmediately = false
                             pendingImportSourceLabel = "Device (SAF)"
                             pendingImportFiles = items
+                            pendingIntentSeq++
                         }
                     },
                     onClearPendingImport = {
@@ -126,70 +129,89 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action ?: return
-        val uris = mutableListOf<Uri>()
+        val uris = LinkedHashSet<Uri>()
         var openImmediately = false
         var sourceLabel = "Shared"
 
         when (action) {
             Intent.ACTION_SEND -> {
-                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                if (uri != null) {
-                    uris.add(uri)
-                } else {
-                    val clip = intent.clipData
-                    if (clip != null) {
-                        for (i in 0 until clip.itemCount) {
-                            clip.getItemAt(i).uri?.let { uris.add(it) }
-                        }
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { uris.add(it) }
+                intent.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i).uri?.let { uris.add(it) }
                     }
                 }
+                intent.data?.let { uris.add(it) }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                val list = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                if (!list.isNullOrEmpty()) {
-                    uris.addAll(list)
-                } else {
-                    val clip = intent.clipData
-                    if (clip != null) {
-                        for (i in 0 until clip.itemCount) {
-                            clip.getItemAt(i).uri?.let { uris.add(it) }
-                        }
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { uris.addAll(it) }
+                intent.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i).uri?.let { uris.add(it) }
                     }
                 }
             }
             Intent.ACTION_VIEW -> {
-                intent.data?.let {
-                    uris.add(it)
-                    openImmediately = true
-                    sourceLabel = "Open With"
+                intent.data?.let { uris.add(it) }
+                intent.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i).uri?.let { uris.add(it) }
+                    }
                 }
+                openImmediately = true
+                sourceLabel = "Open With"
             }
         }
 
         if (uris.isNotEmpty()) {
-            val mapped = uris.mapNotNull { uri -> buildIncomingItem(uri) }
+            val mapped = uris.mapNotNull { uri -> buildIncomingItem(uri, intent.type) }
             if (mapped.isNotEmpty()) {
+                // Consume action so configuration changes don't re-trigger
+                intent.action = null
                 pendingImportSourceLabel = sourceLabel
                 pendingImportOpenImmediately = openImmediately
                 pendingImportTargetFolderId = null
                 pendingImportFiles = mapped
+                pendingIntentSeq++
             }
         }
     }
 
-    private fun buildIncomingItem(uri: Uri): IncomingSharedFile? {
+    private fun buildIncomingItem(uri: Uri, intentMime: String?): IncomingSharedFile? {
         return runCatching {
             val storage = (application as UniVaultApp).container.storage
-            val meta = storage.queryUriMetadata(uri)
-            val ext = FileTypeResolver.extractExtension(meta.displayName)
-            val category = FileTypeResolver.resolveCategory(ext, meta.mimeType)
+            val meta = runCatching { storage.queryUriMetadata(uri) }.getOrNull()
+            val name = meta?.displayName?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                ?: "shared_${System.currentTimeMillis()}"
+            val mime = meta?.mimeType?.takeIf { it.isNotBlank() && it != "*/*" }
+                ?: intentMime?.takeIf { it.isNotBlank() && it != "*/*" }
+                ?: FileTypeResolver.resolveMimeType(name)
+            val ext = FileTypeResolver.extractExtension(name)
+            val category = FileTypeResolver.resolveCategory(ext, mime)
+
+            // Pre-stage a temp copy for single files while temporary read URI permission is guaranteed active
+            var effectiveUri = uri
+            runCatching {
+                val safeName = FileTypeResolver.sanitizeFileName(name)
+                val staged = java.io.File(storage.previewCacheDir, "shared_${Integer.toHexString(uri.toString().hashCode())}_$safeName")
+                if (!staged.exists() || staged.length() == 0L) {
+                    contentResolver.openInputStream(uri)?.use { ins ->
+                        staged.outputStream().use { outs -> ins.copyTo(outs, 64 * 1024) }
+                    }
+                }
+                if (staged.exists() && staged.length() > 0L) {
+                    effectiveUri = storage.getShareableUri(staged)
+                }
+            }
+
             IncomingSharedFile(
                 id = UUID.randomUUID().toString(),
-                sourceUri = uri,
-                originalName = meta.displayName,
-                editableName = meta.displayName,
-                mimeType = meta.mimeType,
-                sizeBytes = meta.sizeBytes,
+                sourceUri = effectiveUri,
+                originalName = name,
+                editableName = name,
+                mimeType = mime,
+                sizeBytes = (meta?.sizeBytes ?: 0L).coerceAtLeast(0L),
                 extension = ext,
                 category = category
             )
@@ -202,6 +224,7 @@ private fun UniVaultRoot(
     container: com.univault.app.di.AppContainer,
     settings: UserSettings,
     pendingImportFiles: List<IncomingSharedFile>,
+    pendingIntentSeq: Int,
     pendingOpenImmediately: Boolean,
     pendingTargetFolderId: Long?,
     pendingSourceLabel: String,
@@ -229,12 +252,6 @@ private fun UniVaultRoot(
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-    LaunchedEffect(pendingImportFiles) {
-        if (pendingImportFiles.isNotEmpty() && currentRoute != NavRoutes.IMPORT) {
-            navController.navigate(NavRoutes.IMPORT)
         }
     }
 
@@ -271,6 +288,22 @@ private fun UniVaultRoot(
             }
             else -> {
                 navController.navigate(NavRoutes.uriViewer(uriString))
+            }
+        }
+    }
+
+    LaunchedEffect(pendingIntentSeq) {
+        if (pendingIntentSeq > 0 && pendingImportFiles.isNotEmpty()) {
+            // Brief yield guarantees NavHost graph is ready on cold starts
+            kotlinx.coroutines.yield()
+            if (pendingOpenImmediately && pendingImportFiles.size == 1) {
+                val item = pendingImportFiles.first()
+                onClearPendingImport()
+                openDeviceUriSmart(item.sourceUri.toString(), item.mimeType, item.originalName)
+            } else {
+                navController.navigate(NavRoutes.IMPORT) {
+                    launchSingleTop = true
+                }
             }
         }
     }
@@ -461,6 +494,15 @@ private fun UniVaultRoot(
                     onCancel = {
                         onClearPendingImport()
                         navController.popBackStack()
+                    },
+                    onOpenWithoutImport = { sharedItem ->
+                        onClearPendingImport()
+                        navController.popBackStack()
+                        openDeviceUriSmart(
+                            sharedItem.sourceUri.toString(),
+                            sharedItem.mimeType,
+                            sharedItem.editableName
+                        )
                     },
                     onImportComplete = { savedIds, targetFolderId ->
                         onClearPendingImport()

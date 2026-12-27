@@ -114,12 +114,14 @@ fun HomeScreen(
     val downloadsCount = docItems.count { it.relativePath.startsWith("Download/", true) }
     val docsCount = docItems.count { it.relativePath.startsWith("Documents/", true) }
 
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = Color.Transparent
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .background(UniVaultColors.ambientBackgroundBrush(isDark))
                 .padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)

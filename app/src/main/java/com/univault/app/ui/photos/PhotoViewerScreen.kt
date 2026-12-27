@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -107,8 +108,10 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import com.univault.app.data.local.db.MediaItemEntity
 import com.univault.app.data.media.MediaRepository
+import com.univault.app.data.ocr.OnDeviceOcrHelper
 import com.univault.app.data.player.MediaSessionHolder
 import com.univault.app.domain.util.FileTypeResolver
+import com.univault.app.ui.components.ExtractedTextSheet
 import com.univault.app.ui.components.formatTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -159,6 +162,10 @@ fun PhotoViewerScreen(
     var showInfoSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showOcrSheet by remember { mutableStateOf(false) }
+    var ocrLoading by remember { mutableStateOf(false) }
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var ocrError by remember { mutableStateOf<String?>(null) }
     var currentPageZoomed by remember { mutableStateOf(false) }
     var rotationDegrees by remember { mutableFloatStateOf(0f) }
 
@@ -409,6 +416,21 @@ fun PhotoViewerScreen(
                     )
                 }
                 IconButton(onClick = {
+                    lastInteraction = System.currentTimeMillis()
+                    showOcrSheet = true
+                    ocrLoading = true
+                    ocrError = null
+                    ocrText = null
+                    scope.launch {
+                        OnDeviceOcrHelper.extractTextFromUri(context, currentUri)
+                            .onSuccess { ocrText = it }
+                            .onFailure { ocrError = it.message ?: "Text recognition failed" }
+                        ocrLoading = false
+                    }
+                }) {
+                    Icon(Icons.Rounded.TextFields, "Select & Copy Text", tint = Color.White)
+                }
+                IconButton(onClick = {
                     rotationDegrees = (rotationDegrees + 90f) % 360f
                     lastInteraction = System.currentTimeMillis()
                 }) {
@@ -612,6 +634,20 @@ fun PhotoViewerScreen(
                 }
             },
             onDismiss = { showInfoSheet = false }
+        )
+    }
+
+    if (showOcrSheet) {
+        ExtractedTextSheet(
+            title = "Text from Image",
+            isLoading = ocrLoading,
+            extractedText = ocrText,
+            errorText = ocrError,
+            onCopied = {
+                showOcrSheet = false
+                scope.launch { snackbarHostState.showSnackbar("Text copied to clipboard") }
+            },
+            onDismiss = { showOcrSheet = false }
         )
     }
 }

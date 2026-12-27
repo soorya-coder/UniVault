@@ -78,6 +78,7 @@ fun ImportScreen(
     openImmediatelyAfterSingle: Boolean,
     sourceLabel: String = "Shared",
     onCancel: () -> Unit,
+    onOpenWithoutImport: (IncomingSharedFile) -> Unit = {},
     onImportComplete: (importedFileIds: List<Long>, targetFolderId: Long?) -> Unit
 ) {
     val context = LocalContext.current
@@ -273,12 +274,22 @@ fun ImportScreen(
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
-                    onClick = onCancel,
-                    enabled = !isImporting,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Cancel")
+                if (editableItems.size == 1) {
+                    OutlinedButton(
+                        onClick = { onOpenWithoutImport(editableItems.first()) },
+                        enabled = !isImporting,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Just Open")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        enabled = !isImporting,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel")
+                    }
                 }
                 Button(
                     onClick = {
@@ -293,7 +304,7 @@ fun ImportScreen(
                 ) {
                     Icon(Icons.Rounded.SaveAlt, null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (openImmediatelyAfterSingle && editableItems.size == 1) "Import & Open" else "Import")
+                    Text(if (editableItems.size == 1) "Import" else "Import All")
                 }
             }
         }

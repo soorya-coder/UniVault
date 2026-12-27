@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
@@ -220,13 +221,15 @@ fun CodeTextViewer(
                                 modifier = Modifier.padding(end = 12.dp)
                             )
                         }
-                        Text(
-                            text = highlighted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = fontSizeSp.sp,
-                            lineHeight = (fontSizeSp + 5).sp,
-                            softWrap = wordWrap
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = highlighted,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = fontSizeSp.sp,
+                                lineHeight = (fontSizeSp + 5).sp,
+                                softWrap = wordWrap
+                            )
+                        }
                     }
                 }
             }

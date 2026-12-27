@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -105,13 +106,15 @@ fun JsonPrettyViewer(
                             modifier = Modifier.padding(end = 10.dp)
                         )
                     }
-                    Text(
-                        text = SyntaxHighlighter.highlightLine(line, "json", isDark),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = fontSizeSp.sp,
-                        lineHeight = (fontSizeSp + 5).sp,
-                        softWrap = false
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = SyntaxHighlighter.highlightLine(line, "json", isDark),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = fontSizeSp.sp,
+                            lineHeight = (fontSizeSp + 5).sp,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -185,15 +188,17 @@ fun LogFileViewer(file: File, searchQuery: String) {
                     line.contains("INFO", true) || line.contains(" I/", false) -> Color(0xFF10B981)
                     else -> MaterialTheme.colorScheme.onSurface
                 }
-                Text(
-                    text = line,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    color = color,
-                    softWrap = false,
-                    modifier = Modifier.padding(vertical = 1.dp)
-                )
+                SelectionContainer {
+                    Text(
+                        text = line,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        color = color,
+                        softWrap = false,
+                        modifier = Modifier.padding(vertical = 1.dp)
+                    )
+                }
             }
         }
     }

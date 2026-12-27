@@ -34,11 +34,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -820,9 +822,20 @@ fun VideoPlayerScreen(
     }
 
     // --- Advanced Player Bottom Sheets ---
+    val playerSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     when (activeSheet) {
-        PlayerSheet.SPEED -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+        PlayerSheet.SPEED -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
                 Text("Playback Speed", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(10.dp))
                 val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
@@ -852,8 +865,18 @@ fun VideoPlayerScreen(
             }
         }
 
-        PlayerSheet.ASPECT -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+        PlayerSheet.ASPECT -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
                 Text("Aspect Ratio / Scaling", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(10.dp))
                 VideoAspectMode.entries.forEach { mode ->
@@ -880,9 +903,19 @@ fun VideoPlayerScreen(
             }
         }
 
-        PlayerSheet.AUDIO -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
+        PlayerSheet.AUDIO -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
             val audioTracks = remember(currentTracks) { extractTrackChoices(currentTracks, C.TRACK_TYPE_AUDIO) }
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
                 Text("Audio Tracks", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(10.dp))
                 if (audioTracks.isEmpty()) {
@@ -913,9 +946,19 @@ fun VideoPlayerScreen(
             }
         }
 
-        PlayerSheet.SUBTITLES -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
+        PlayerSheet.SUBTITLES -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
             val subTracks = remember(currentTracks) { extractTrackChoices(currentTracks, C.TRACK_TYPE_TEXT) }
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -992,8 +1035,17 @@ fun VideoPlayerScreen(
             }
         }
 
-        PlayerSheet.QUEUE -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+        PlayerSheet.QUEUE -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1027,7 +1079,7 @@ fun VideoPlayerScreen(
                         }
                     }
                 }
-                LazyColumn(modifier = Modifier.height(280.dp)) {
+                LazyColumn(modifier = Modifier.height(240.dp)) {
                     itemsIndexed(queue) { idx, item ->
                         val isCur = idx == currentIndex
                         Row(
@@ -1064,14 +1116,24 @@ fun VideoPlayerScreen(
             }
         }
 
-        PlayerSheet.INFO -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
+        PlayerSheet.INFO -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
             val videoFmt = currentTracks.groups
                 .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                 ?.getTrackFormat(0)
             val audioFmt = currentTracks.groups
                 .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
                 ?.getTrackFormat(0)
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
                 Text("Video Information", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(10.dp))
                 PlayerInfoRow("Title", currentMedia.title)
@@ -1087,8 +1149,18 @@ fun VideoPlayerScreen(
             }
         }
 
-        PlayerSheet.SETTINGS -> ModalBottomSheet(onDismissRequest = { activeSheet = PlayerSheet.NONE }) {
-            Column(modifier = Modifier.padding(18.dp).padding(bottom = 24.dp)) {
+        PlayerSheet.SETTINGS -> ModalBottomSheet(
+            sheetState = playerSheetState,
+            onDismissRequest = { activeSheet = PlayerSheet.NONE }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
                 Text("Playback Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +43,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import com.univault.app.data.ocr.OnDeviceOcrHelper
+import com.univault.app.ui.components.ExtractedTextSheet
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -69,6 +74,11 @@ fun PdfViewer(
     var offsetX by remember(file.absolutePath) { mutableFloatStateOf(0f) }
     var offsetY by remember(file.absolutePath) { mutableFloatStateOf(0f) }
     var ready by remember(file.absolutePath) { mutableStateOf(false) }
+    val ocrScope = rememberCoroutineScope()
+    var showOcrSheet by remember { mutableStateOf(false) }
+    var ocrLoading by remember { mutableStateOf(false) }
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var ocrError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(file.absolutePath) {
         stateHolder.isClosed = false
@@ -224,8 +234,37 @@ fun PdfViewer(
                     IconButton(onClick = { scale = (scale + 0.5f).coerceAtMost(4f) }) {
                         Icon(Icons.Rounded.ZoomIn, "Zoom in")
                     }
+                    IconButton(
+                        enabled = bitmap != null,
+                        onClick = {
+                            val bmp = bitmap ?: return@IconButton
+                            showOcrSheet = true
+                            ocrLoading = true
+                            ocrError = null
+                            ocrText = null
+                            ocrScope.launch {
+                                OnDeviceOcrHelper.extractTextFromBitmap(bmp)
+                                    .onSuccess { ocrText = it }
+                                    .onFailure { ocrError = it.message ?: "OCR failed" }
+                                ocrLoading = false
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Rounded.TextFields, "Select & Copy Text", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
+    }
+
+    if (showOcrSheet) {
+        ExtractedTextSheet(
+            title = "Text on Page ${currentPage + 1}",
+            isLoading = ocrLoading,
+            extractedText = ocrText,
+            errorText = ocrError,
+            onCopied = { showOcrSheet = false },
+            onDismiss = { showOcrSheet = false }
+        )
     }
 }

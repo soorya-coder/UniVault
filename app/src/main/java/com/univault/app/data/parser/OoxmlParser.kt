@@ -8,11 +8,22 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
 
+data class DocxRun(
+    val text: String,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false
+)
+
 data class DocxBlock(
     val text: String,
     val isHeading: Boolean = false,
+    val headingLevel: Int = 0, // 0=body, 1=title/H1, 2=H2, 3=H3+
+    val isBullet: Boolean = false,
     val isTableRow: Boolean = false,
-    val cells: List<String> = emptyList()
+    val isTableHeader: Boolean = false,
+    val cells: List<String> = emptyList(),
+    val runs: List<DocxRun> = emptyList()
 )
 
 data class XlsxSheetData(
@@ -40,7 +51,7 @@ object OoxmlParser {
         runCatching {
             if (file.extension.equals("doc", ignoreCase = true)) {
                 return@runCatching listOf(
-                    DocxBlock("Legacy binary .doc preview (extracted readable text):", isHeading = true),
+                    DocxBlock("Legacy binary .doc preview", isHeading = true, headingLevel = 1),
                     DocxBlock(extractBinaryReadableStrings(file))
                 )
             }
@@ -52,9 +63,17 @@ object OoxmlParser {
                     val parser = newParser(ins)
                     var event = parser.eventType
                     val paraBuf = StringBuilder()
+                    val runs = mutableListOf<DocxRun>()
                     var inParagraph = false
-                    var isHeading = false
+                    var inRun = false
+                    var inRunProps = false
+                    var runBold = false
+                    var runItalic = false
+                    var runUnderline = false
+                    var headingLevel = 0
+                    var isBullet = false
                     var inTable = false
+                    var tableRowIndex = 0
                     val rowCells = mutableListOf<String>()
                     val cellBuf = StringBuilder()
                     var inCell = false
@@ -64,7 +83,10 @@ object OoxmlParser {
                             XmlPullParser.START_TAG -> {
                                 val tag = parser.name.substringAfter(':')
                                 when (tag) {
-                                    "tbl" -> inTable = true
+                                    "tbl" -> {
+                                        inTable = true
+                                        tableRowIndex = 0
+                                    }
                                     "tr" -> if (inTable) rowCells.clear()
                                     "tc" -> if (inTable) {
                                         inCell = true
@@ -72,40 +94,89 @@ object OoxmlParser {
                                     }
                                     "p" -> {
                                         inParagraph = true
-                                        isHeading = false
+                                        headingLevel = 0
+                                        isBullet = false
                                         paraBuf.setLength(0)
+                                        runs.clear()
                                     }
+                                    "r" -> {
+                                        inRun = true
+                                        runBold = false
+                                        runItalic = false
+                                        runUnderline = false
+                                    }
+                                    "rPr" -> if (inRun) inRunProps = true
+                                    "b" -> if (inRunProps) {
+                                        val v = parser.getAttributeValue(null, "w:val") ?: parser.getAttributeValue(null, "val")
+                                        runBold = v != "0" && v != "false"
+                                    }
+                                    "i" -> if (inRunProps) {
+                                        val v = parser.getAttributeValue(null, "w:val") ?: parser.getAttributeValue(null, "val")
+                                        runItalic = v != "0" && v != "false"
+                                    }
+                                    "u" -> if (inRunProps) {
+                                        val v = parser.getAttributeValue(null, "w:val") ?: parser.getAttributeValue(null, "val")
+                                        runUnderline = v != "none"
+                                    }
+                                    "numPr" -> if (inParagraph && !inCell) isBullet = true
                                     "pStyle" -> {
                                         val styleVal = parser.getAttributeValue(null, "w:val")
                                             ?: parser.getAttributeValue(null, "val") ?: ""
-                                        if (styleVal.startsWith("Heading", ignoreCase = true) ||
-                                            styleVal.equals("Title", ignoreCase = true)
-                                        ) {
-                                            isHeading = true
+                                        headingLevel = when {
+                                            styleVal.equals("Title", ignoreCase = true) ||
+                                                styleVal.equals("Heading1", ignoreCase = true) -> 1
+                                            styleVal.equals("Subtitle", ignoreCase = true) ||
+                                                styleVal.equals("Heading2", ignoreCase = true) -> 2
+                                            styleVal.startsWith("Heading", ignoreCase = true) -> 3
+                                            else -> 0
                                         }
                                     }
                                     "t" -> {
                                         val text = parser.nextText()
-                                        if (inCell) cellBuf.append(text)
-                                        else if (inParagraph) paraBuf.append(text)
+                                        if (inCell) {
+                                            cellBuf.append(text)
+                                        } else if (inParagraph) {
+                                            paraBuf.append(text)
+                                            if (text.isNotEmpty()) {
+                                                runs.add(DocxRun(text, runBold, runItalic, runUnderline))
+                                            }
+                                        }
                                     }
                                     "br" -> {
                                         if (inCell) cellBuf.append("\n")
-                                        else if (inParagraph) paraBuf.append("\n")
+                                        else if (inParagraph) {
+                                            paraBuf.append("\n")
+                                            runs.add(DocxRun("\n"))
+                                        }
                                     }
                                     "tab" -> {
                                         if (inCell) cellBuf.append("\t")
-                                        else if (inParagraph) paraBuf.append("    ")
+                                        else if (inParagraph) {
+                                            paraBuf.append("    ")
+                                            runs.add(DocxRun("    "))
+                                        }
                                     }
                                 }
                             }
                             XmlPullParser.END_TAG -> {
                                 val tag = parser.name.substringAfter(':')
                                 when (tag) {
+                                    "rPr" -> inRunProps = false
+                                    "r" -> inRun = false
                                     "p" -> {
                                         if (!inCell) {
                                             val t = paraBuf.toString().trim()
-                                            if (t.isNotEmpty()) blocks.add(DocxBlock(t, isHeading = isHeading))
+                                            if (t.isNotEmpty()) {
+                                                blocks.add(
+                                                    DocxBlock(
+                                                        text = t,
+                                                        isHeading = headingLevel > 0,
+                                                        headingLevel = headingLevel,
+                                                        isBullet = isBullet,
+                                                        runs = runs.toList()
+                                                    )
+                                                )
+                                            }
                                         } else if (cellBuf.isNotEmpty()) {
                                             cellBuf.append(" ")
                                         }
@@ -123,9 +194,11 @@ object OoxmlParser {
                                                 DocxBlock(
                                                     text = rowCells.joinToString(" | "),
                                                     isTableRow = true,
+                                                    isTableHeader = tableRowIndex == 0,
                                                     cells = rowCells.toList()
                                                 )
                                             )
+                                            tableRowIndex++
                                         }
                                     }
                                     "tbl" -> inTable = false

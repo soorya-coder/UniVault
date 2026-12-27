@@ -98,12 +98,18 @@ fun IosGroupedSection(
                 }
             }
         }
+        val isDark = androidx.compose.foundation.isSystemInDarkTheme()
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+                .padding(horizontal = 16.dp)
+                .border(
+                    width = 0.8.dp,
+                    brush = UniVaultColors.glassBorderBrush(isDark),
+                    shape = RoundedCornerShape(18.dp)
+                ),
+            shape = RoundedCornerShape(18.dp),
+            color = UniVaultColors.glassCardFill(isDark),
             tonalElevation = 0.dp
         ) {
             Column(content = content)
@@ -121,7 +127,7 @@ fun IosInsetDivider(leadingInset: Dp = 64.dp) {
 }
 
 /**
- * iOS-style clean search bar pill.
+ * Frosted glass search bar pill.
  */
 @Composable
 fun IosSearchTrigger(
@@ -129,14 +135,20 @@ fun IosSearchTrigger(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .border(
+                width = 0.8.dp,
+                brush = UniVaultColors.glassBorderBrush(isDark),
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        shape = RoundedCornerShape(14.dp),
+        color = UniVaultColors.glassCardFill(isDark)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
