@@ -156,13 +156,10 @@ class MainActivity : ComponentActivity() {
 
         when (action) {
             Intent.ACTION_SEND -> {
-                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { uris.add(it) }
-                intent.clipData?.let { clip ->
-                    for (i in 0 until clip.itemCount) {
-                        clip.getItemAt(i).uri?.let { uris.add(it) }
-                    }
-                }
-                intent.data?.let { uris.add(it) }
+                val single = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                    ?: intent.data
+                single?.let { uris.add(it) }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { uris.addAll(it) }

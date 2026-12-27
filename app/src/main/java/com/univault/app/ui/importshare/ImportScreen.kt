@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
@@ -144,11 +146,23 @@ fun ImportScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(if (editableItems.size == 1) "Import File" else "Import ${editableItems.size} Files")
+                    Text(if (editableItems.size == 1) "Open or Import" else "Import ${editableItems.size} Files")
                 },
                 navigationIcon = {
                     IconButton(onClick = onCancel, enabled = !isImporting) {
                         Icon(Icons.Rounded.Close, contentDescription = "Cancel")
+                    }
+                },
+                actions = {
+                    if (editableItems.isNotEmpty()) {
+                        TextButton(
+                            onClick = { onOpenWithoutImport(editableItems.first()) },
+                            enabled = !isImporting
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Open")
+                        }
                     }
                 }
             )
@@ -271,15 +285,18 @@ fun ImportScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (editableItems.size == 1) {
+                if (editableItems.isNotEmpty()) {
                     OutlinedButton(
                         onClick = { onOpenWithoutImport(editableItems.first()) },
                         enabled = !isImporting,
                         modifier = Modifier.weight(1f)
                     ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text("Just Open")
                     }
                 } else {
