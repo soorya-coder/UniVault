@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">UniVault</string>
+    <string name="share_import_label">Import to UniVault</string>
+    <string name="open_with_label">Open with UniVault</string>
+    <string name="notif_channel_imports">File Imports</string>
+    <string name="notif_channel_imports_desc">Notifications for imported files and background copies</string>
+    <string name="notif_channel_archives">Archive Operations</string>
+    <string name="notif_channel_archives_desc">Progress and completion notifications for archive extraction and ZIP creation</string>
+</resources>
