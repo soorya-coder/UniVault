@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -70,6 +71,9 @@ import com.univault.app.ui.navigation.BottomNavDestination
 import com.univault.app.ui.navigation.NavRoutes
 import com.univault.app.ui.photos.PhotoViewerScreen
 import com.univault.app.ui.photos.PhotosScreen
+import com.univault.app.ui.privatevault.PrivateVaultPhotoViewerScreen
+import com.univault.app.ui.privatevault.PrivateVaultScreen
+import com.univault.app.ui.privatevault.PrivateVaultVideoPlayerScreen
 import com.univault.app.ui.search.SearchScreen
 import com.univault.app.ui.settings.SettingsScreen
 import com.univault.app.ui.theme.UniVaultTheme
@@ -153,6 +157,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as? UniVaultApp)?.container?.publicFolderSync?.scheduleSync(delayMs = 300L)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            val repo = (application as? UniVaultApp)?.container?.privateVaultRepository
+            if (repo != null && !repo.suppressAutoLockForPicker) {
+                repo.lockVault()
+            }
+        }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -299,6 +313,25 @@ private fun UniVaultRoot(
         }
     }
 
+    val isPrivateVaultRoute = currentRoute in setOf(
+        NavRoutes.PRIVATE_VAULT,
+        NavRoutes.PRIVATE_VAULT_PHOTO,
+        NavRoutes.PRIVATE_VAULT_VIDEO
+    )
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    LaunchedEffect(isPrivateVaultRoute, activity) {
+        if (isPrivateVaultRoute) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(activity) {
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     val showBottomBar = currentRoute in setOf(
         NavRoutes.HOME,
         NavRoutes.FILES,
@@ -307,7 +340,9 @@ private fun UniVaultRoot(
         NavRoutes.PHOTOS,
         NavRoutes.VIDEOS
     )
-    val showMiniPlayer = currentRoute != NavRoutes.MUSIC_PLAYER && currentRoute != NavRoutes.VIDEO_PLAYER
+    val showMiniPlayer = !isPrivateVaultRoute &&
+        currentRoute != NavRoutes.MUSIC_PLAYER &&
+        currentRoute != NavRoutes.VIDEO_PLAYER
 
     fun openDeviceUriSmart(
         uriString: String,
@@ -540,15 +575,16 @@ private fun UniVaultRoot(
 
                 composable(NavRoutes.MORE) {
                     MoreScreen(
-                    mediaRepository = container.mediaRepository,
-                    safRepository = container.safRepository,
-                    onOpenCategories = { navController.navigate(NavRoutes.CATEGORIES) },
-                    onOpenFavorites = { navController.navigate(NavRoutes.FAVORITES) },
-                    onOpenTrash = { navController.navigate(NavRoutes.TRASH) },
-                    onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
-                    onOpenSettings = { navController.navigate(NavRoutes.SETTINGS) }
-                )
-            }
+                        mediaRepository = container.mediaRepository,
+                        safRepository = container.safRepository,
+                        onOpenPrivateVault = { navController.navigate(NavRoutes.PRIVATE_VAULT) },
+                        onOpenCategories = { navController.navigate(NavRoutes.CATEGORIES) },
+                        onOpenFavorites = { navController.navigate(NavRoutes.FAVORITES) },
+                        onOpenTrash = { navController.navigate(NavRoutes.TRASH) },
+                        onOpenSearch = { navController.navigate(NavRoutes.SEARCH) },
+                        onOpenSettings = { navController.navigate(NavRoutes.SETTINGS) }
+                    )
+                }
 
             composable(NavRoutes.TRASH) {
                 TrashScreen(
@@ -670,31 +706,66 @@ private fun UniVaultRoot(
                 )
             }
 
-            composable(
-                route = NavRoutes.URI_VIEWER,
-                arguments = listOf(navArgument("uri") { type = NavType.StringType })
-            ) { entry ->
-                val decodedUri = entry.arguments?.getString("uri") ?: ""
-                UriDocumentViewerScreen(
-                    uriString = decodedUri,
-                    mediaRepository = container.mediaRepository,
-                    vaultRepository = container.repository,
-                    settingsRepository = container.settingsRepository,
-                    onBack = { navController.popBackStack() },
-                    onOpenVaultFile = { id ->
-                        navController.navigate(NavRoutes.viewer(id)) {
-                            popUpTo(NavRoutes.URI_VIEWER) { inclusive = true }
+                composable(
+                    route = NavRoutes.URI_VIEWER,
+                    arguments = listOf(navArgument("uri") { type = NavType.StringType })
+                ) { entry ->
+                    val decodedUri = entry.arguments?.getString("uri") ?: ""
+                    UriDocumentViewerScreen(
+                        uriString = decodedUri,
+                        mediaRepository = container.mediaRepository,
+                        vaultRepository = container.repository,
+                        settingsRepository = container.settingsRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenVaultFile = { id ->
+                            navController.navigate(NavRoutes.viewer(id)) {
+                                popUpTo(NavRoutes.URI_VIEWER) { inclusive = true }
+                            }
                         }
-                    }
-                )
+                    )
+                }
+
+                composable(NavRoutes.PRIVATE_VAULT) {
+                    PrivateVaultScreen(
+                        repository = container.privateVaultRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenPhoto = { itemId -> navController.navigate(NavRoutes.privateVaultPhoto(itemId)) },
+                        onOpenVideo = { itemId -> navController.navigate(NavRoutes.privateVaultVideo(itemId)) }
+                    )
+                }
+
+                composable(
+                    route = NavRoutes.PRIVATE_VAULT_PHOTO,
+                    arguments = listOf(navArgument("itemId") { type = NavType.StringType })
+                ) { entry ->
+                    val itemId = entry.arguments?.getString("itemId") ?: ""
+                    PrivateVaultPhotoViewerScreen(
+                        repository = container.privateVaultRepository,
+                        initialItemId = itemId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = NavRoutes.PRIVATE_VAULT_VIDEO,
+                    arguments = listOf(navArgument("itemId") { type = NavType.StringType })
+                ) { entry ->
+                    val itemId = entry.arguments?.getString("itemId") ?: ""
+                    PrivateVaultVideoPlayerScreen(
+                        repository = container.privateVaultRepository,
+                        itemId = itemId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
         }
-        }
 
-        // In-app draggable, resizable floating Popup Video Player
-        FloatingPopupVideoOverlay(
-            onExpandToFullScreen = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
-        )
+        // In-app draggable, resizable floating Popup Video Player (hidden inside Private Vault)
+        if (!isPrivateVaultRoute) {
+            FloatingPopupVideoOverlay(
+                onExpandToFullScreen = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
+            )
+        }
     }
 }
 

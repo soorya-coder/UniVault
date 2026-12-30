@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -60,6 +61,7 @@ fun MoreScreen(
     onOpenCategories: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenPrivateVault: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -119,6 +121,8 @@ fun MoreScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
                     Column {
+                        MoreItemRow(Icons.Rounded.Lock, "Private Vault", "Password-locked encrypted photos & videos", onOpenPrivateVault)
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(Icons.Rounded.Category, "Categories", "Browse Vault files by document type", onOpenCategories)
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(Icons.Rounded.Favorite, "Favorites", "Starred documents, code, and media", onOpenFavorites)

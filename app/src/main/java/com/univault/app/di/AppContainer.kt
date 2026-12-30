@@ -8,14 +8,20 @@ import com.univault.app.data.media.MediaRepository
 import com.univault.app.data.media.MediaStoreScanner
 import com.univault.app.data.media.SafRepository
 import com.univault.app.data.repository.VaultRepository
+import com.univault.app.data.privatevault.PrivateVaultRepository
+import com.univault.app.data.privatevault.PrivateVaultStorage
 import com.univault.app.data.storage.LocalFileStorage
 import com.univault.app.data.storage.PublicFolderSync
+import java.io.File
 
 class AppContainer(context: Context) {
     val database: UniVaultDatabase = UniVaultDatabase.getInstance(context)
     val storage: LocalFileStorage = LocalFileStorage(context)
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val archiveService: ArchiveService = ArchiveService()
+    val privateVaultRepository: PrivateVaultRepository = PrivateVaultRepository(
+        storage = PrivateVaultStorage(File(context.noBackupFilesDir, "private_vault"))
+    )
     val publicFolderSync: PublicFolderSync = PublicFolderSync(
         context = context,
         folderDao = database.folderDao(),

@@ -14,8 +14,8 @@ android {
         applicationId = "com.univault.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "3.5.0"
+        versionCode = 14
+        versionName = "3.6.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -132,4 +132,12 @@ dependencies {
     // On-device OCR text selection & copy for PDFs and images (100% private/local)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.kotlinx.coroutines.play.services)
+
+    // Private Vault encryption (offline only)
+    implementation(libs.tink.android)
+    implementation(libs.argon2kt)
+
+    // Unit tests
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
