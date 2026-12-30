@@ -113,11 +113,11 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF94A3B8),
     surfaceContainerLowest = Color(0xFF060A14),
     surfaceContainerLow = Color(0xFF0F172A),
-    surfaceContainer = Color(0xFF18223A).copy(alpha = 0.78f),
-    surfaceContainerHigh = Color(0xFF202E4A).copy(alpha = 0.85f),
-    surfaceContainerHighest = Color(0xFF2B3B5E),
+    surfaceContainer = Color(0xFF151F35),
+    surfaceContainerHigh = Color(0xFF1B2740),
+    surfaceContainerHighest = Color(0xFF253454),
     outline = Color(0xFF334155),
-    outlineVariant = Color.White.copy(alpha = 0.10f),
+    outlineVariant = Color(0xFF26334D),
     error = UniVaultColors.RedDark
 )
 
@@ -135,15 +135,15 @@ private val LightColors = lightColorScheme(
     onBackground = Color(0xFF0F172A),
     surface = Color(0xFFF4F7FC),
     onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFFFFFFF).copy(alpha = 0.85f),
+    surfaceVariant = Color(0xFFEAF0F8),
     onSurfaceVariant = Color(0xFF64748B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF8FAFC),
-    surfaceContainer = Color(0xFFFFFFFF).copy(alpha = 0.82f),
-    surfaceContainerHigh = Color(0xFFE8EFF9).copy(alpha = 0.88f),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFEEF3FA),
     surfaceContainerHighest = Color(0xFFDCE6F4),
     outline = Color(0xFFCBD5E1),
-    outlineVariant = Color(0xFF94A3B8).copy(alpha = 0.25f),
+    outlineVariant = Color(0xFFE2E8F0),
     error = UniVaultColors.RedLight
 )
 

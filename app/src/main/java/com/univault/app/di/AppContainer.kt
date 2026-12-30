@@ -9,17 +9,24 @@ import com.univault.app.data.media.MediaStoreScanner
 import com.univault.app.data.media.SafRepository
 import com.univault.app.data.repository.VaultRepository
 import com.univault.app.data.storage.LocalFileStorage
+import com.univault.app.data.storage.PublicFolderSync
 
 class AppContainer(context: Context) {
     val database: UniVaultDatabase = UniVaultDatabase.getInstance(context)
     val storage: LocalFileStorage = LocalFileStorage(context)
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val archiveService: ArchiveService = ArchiveService()
+    val publicFolderSync: PublicFolderSync = PublicFolderSync(
+        context = context,
+        folderDao = database.folderDao(),
+        fileDao = database.fileDao()
+    )
     val repository: VaultRepository = VaultRepository(
         folderDao = database.folderDao(),
         fileDao = database.fileDao(),
         viewerStateDao = database.viewerStateDao(),
-        storage = storage
+        storage = storage,
+        onVaultChanged = { publicFolderSync.scheduleSync() }
     )
     val mediaStoreScanner: MediaStoreScanner = MediaStoreScanner(
         context = context,

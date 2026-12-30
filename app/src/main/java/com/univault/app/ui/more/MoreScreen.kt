@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +71,20 @@ fun MoreScreen(
     val videoCount by mediaRepository.observeVideoCount().collectAsStateWithLifecycle(initialValue = 0)
     val safRoots by safRepository.observeRoots().collectAsStateWithLifecycle(initialValue = emptyList())
     val accessLevel = MediaPermissionHelper.getVisualMediaAccess(context)
+    val publicSync = remember(context) {
+        (context.applicationContext as com.univault.app.UniVaultApp).container.publicFolderSync
+    }
+    var hasRootAccess by remember { androidx.compose.runtime.mutableStateOf(publicSync.hasRootStorageAccess()) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasRootAccess = publicSync.hasRootStorageAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val treeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -101,15 +116,15 @@ fun MoreScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
                     Column {
                         MoreItemRow(Icons.Rounded.Category, "Categories", "Browse Vault files by document type", onOpenCategories)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(Icons.Rounded.Favorite, "Favorites", "Starred documents, code, and media", onOpenFavorites)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(Icons.Rounded.DeleteOutline, "Recently Deleted (Trash)", "Deleted items kept for 30 days", onOpenTrash)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(Icons.Rounded.Search, "Global Search", "Search across Vault & indexed files", onOpenSearch)
                     }
                 }
@@ -117,21 +132,43 @@ fun MoreScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
                     Column {
+                        MoreItemRow(
+                            Icons.Rounded.CreateNewFolder,
+                            if (hasRootAccess) "Sync UniVault/ Folder" else "Show UniVault/ at Storage Root",
+                            if (hasRootAccess) "Mirroring exact folders to Internal Storage/UniVault · Tap to sync now"
+                            else "Currently in Download/UniVault · Tap to allow /UniVault in Files"
+                        ) {
+                            if (hasRootAccess) {
+                                scope.launch {
+                                    val res = publicSync.syncNow()
+                                    snackbarHostState.showSnackbar("Synced ${res.filesSynced} file(s), ${res.foldersSynced} folder(s) to ${res.locationLabel}")
+                                }
+                            } else {
+                                val intent = publicSync.buildAllFilesAccessIntent()
+                                if (intent != null) {
+                                    runCatching { context.startActivity(intent) }
+                                        .onFailure { scope.launch { snackbarHostState.showSnackbar("Open Settings → All files access to enable") } }
+                                } else {
+                                    permLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
+                                }
+                            }
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(
                             Icons.Rounded.Security,
                             "Device Media Permissions",
                             "Status: ${accessLevel.name} · $imageCount photos · $videoCount videos"
                         ) { permLauncher.launch(MediaPermissionHelper.requiredMediaPermissions()) }
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(
                             Icons.Rounded.CreateNewFolder,
                             "Grant Folder / SD Card (SAF)",
                             "${safRoots.size} persistent folder(s) granted"
                         ) { treeLauncher.launch(null) }
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(
                             Icons.Rounded.Refresh,
                             "Rescan Device Index",
@@ -146,7 +183,7 @@ fun MoreScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
                     MoreItemRow(Icons.Rounded.Settings, "Settings", "Theme, player, code viewer, cache & privacy", onOpenSettings)
                 }

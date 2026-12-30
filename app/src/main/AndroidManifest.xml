@@ -32,6 +32,11 @@
     <!-- Android 14+ partial photo/video access -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
+    <!-- Optional: lets users place UniVault/ directly at Internal Storage root (/storage/emulated/0/UniVault) -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <application
         android:name=".UniVaultApp"
         android:allowBackup="false"
@@ -149,6 +154,18 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Exposes UniVault's exact folders & files inside Android's Files / Documents picker -->
+        <provider
+            android:name=".data.provider.UniVaultDocumentsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
         </provider>
 
     </application>

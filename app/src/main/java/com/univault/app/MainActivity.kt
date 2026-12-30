@@ -81,6 +81,7 @@ import com.univault.app.ui.viewer.UnifiedViewerScreen
 import com.univault.app.ui.viewer.UriDocumentViewerScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { container.repository.purgeExpiredTrash(retentionDays = 30L) }
+            container.publicFolderSync.scheduleSync(delayMs = 1000L)
         }
 
         setContent {
@@ -118,13 +120,25 @@ class MainActivity : ComponentActivity() {
                     pendingTargetFolderId = pendingImportTargetFolderId,
                     pendingSourceLabel = pendingImportSourceLabel,
                     onStageSafImports = { uris, targetFolder ->
-                        val items = uris.mapNotNull { uri -> buildIncomingItem(uri, null) }
-                        if (items.isNotEmpty()) {
-                            pendingImportTargetFolderId = targetFolder
-                            pendingImportOpenImmediately = false
-                            pendingImportSourceLabel = "Device (SAF)"
-                            pendingImportFiles = items
-                            pendingIntentSeq++
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val items = uris.mapNotNull { uri ->
+                                runCatching {
+                                    contentResolver.takePersistableUriPermission(
+                                        uri,
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    )
+                                }
+                                buildIncomingItem(uri, null, eagerStageCopy = false)
+                            }
+                            if (items.isNotEmpty()) {
+                                withContext(Dispatchers.Main) {
+                                    pendingImportTargetFolderId = targetFolder
+                                    pendingImportOpenImmediately = false
+                                    pendingImportSourceLabel = "Device (SAF)"
+                                    pendingImportFiles = items
+                                    pendingIntentSeq++
+                                }
+                            }
                         }
                     },
                     onClearPendingImport = {
@@ -134,6 +148,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        (application as? UniVaultApp)?.container?.publicFolderSync?.scheduleSync(delayMs = 300L)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -195,7 +214,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun buildIncomingItem(uri: Uri, intentMime: String?): IncomingSharedFile? {
+    private fun buildIncomingItem(
+        uri: Uri,
+        intentMime: String?,
+        eagerStageCopy: Boolean = true
+    ): IncomingSharedFile? {
         return runCatching {
             val storage = (application as UniVaultApp).container.storage
             val meta = runCatching { storage.queryUriMetadata(uri) }.getOrNull()
@@ -208,19 +231,21 @@ class MainActivity : ComponentActivity() {
             val ext = FileTypeResolver.extractExtension(name)
             val category = FileTypeResolver.resolveCategory(ext, mime)
 
-            // Pre-stage a temp copy while temporary read URI permission is guaranteed active
+            // Pre-stage a temp copy for external share/open intents while temporary read URI permission is guaranteed active
             var effectiveUri = uri
-            runCatching {
-                storage.previewCacheDir.mkdirs()
-                val safeName = FileTypeResolver.sanitizeFileName(name)
-                val staged = java.io.File(storage.previewCacheDir, "shared_${Integer.toHexString(uri.toString().hashCode())}_$safeName")
-                if (!staged.exists() || staged.length() == 0L) {
-                    contentResolver.openInputStream(uri)?.use { ins ->
-                        staged.outputStream().use { outs -> ins.copyTo(outs, 64 * 1024) }
+            if (eagerStageCopy) {
+                runCatching {
+                    storage.previewCacheDir.mkdirs()
+                    val safeName = FileTypeResolver.sanitizeFileName(name)
+                    val staged = java.io.File(storage.previewCacheDir, "shared_${Integer.toHexString(uri.toString().hashCode())}_$safeName")
+                    if (!staged.exists() || staged.length() == 0L) {
+                        contentResolver.openInputStream(uri)?.use { ins ->
+                            staged.outputStream().use { outs -> ins.copyTo(outs, 64 * 1024) }
+                        }
                     }
-                }
-                if (staged.exists() && staged.length() > 0L) {
-                    effectiveUri = storage.getShareableUri(staged)
+                    if (staged.exists() && staged.length() > 0L) {
+                        effectiveUri = storage.getShareableUri(staged)
+                    }
                 }
             }
 
@@ -477,6 +502,9 @@ private fun UniVaultRoot(
                         onImportPicker = { folderId ->
                             importTargetFolderForPicker = folderId
                             safPickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        onImportUris = { uris, folderId ->
+                            onStageSafImports(uris, folderId)
                         },
                         onOpenPhotoCollection = { navController.navigate(NavRoutes.PHOTO_VIEWER) }
                     )

@@ -131,6 +131,7 @@ fun FilesScreen(
     onOpenDeviceFile: (uriString: String, mimeType: String, displayName: String) -> Unit,
     onOpenSearch: () -> Unit,
     onImportPicker: (Long?) -> Unit,
+    onImportUris: (List<android.net.Uri>, Long?) -> Unit = { _, _ -> },
     onOpenPhotoCollection: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -352,7 +353,12 @@ fun FilesScreen(
         floatingActionButton = {
             if (!inSelectionMode && activeSourceTab == 1) {
                 Box {
-                    FloatingActionButton(onClick = { showAddMenu = true }) {
+                    FloatingActionButton(
+                        onClick = { showAddMenu = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Add")
                     }
                     DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
@@ -373,7 +379,7 @@ fun FilesScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Import from Device (SAF)") },
+                            text = { Text("Import Files (Multiple)") },
                             leadingIcon = { Icon(Icons.Rounded.UploadFile, null) },
                             onClick = {
                                 showAddMenu = false
@@ -391,7 +397,10 @@ fun FilesScreen(
                 .padding(padding)
         ) {
             if (!inSelectionMode) {
-                TabRow(selectedTabIndex = activeSourceTab) {
+                TabRow(
+                    selectedTabIndex = activeSourceTab,
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
                     Tab(
                         selected = activeSourceTab == 0,
                         onClick = { activeSourceTab = 0 },
@@ -411,6 +420,7 @@ fun FilesScreen(
                     safRepository = safRepository,
                     onOpenDeviceFile = onOpenDeviceFile,
                     onOpenPhotoCollection = onOpenPhotoCollection,
+                    onImportUris = { uris -> onImportUris(uris, currentFolderId) },
                     onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                 )
             } else {
@@ -485,9 +495,11 @@ fun FilesScreen(
                 EmptyStateView(
                     icon = Icons.Rounded.FolderOpen,
                     title = "Empty folder",
-                    subtitle = "Create a folder, add a note/code file, or import files from any app.",
-                    actionLabel = "Import file",
+                    subtitle = "Create a folder or select multiple files to import into your Vault.",
+                    actionLabel = "Import Files",
                     onAction = { onImportPicker(currentFolderId) },
+                    secondaryActionLabel = "New Folder",
+                    onSecondaryAction = { showCreateFolderDialog = true },
                     modifier = Modifier.weight(1f)
                 )
             } else if (layout == ViewLayout.LIST) {
@@ -793,7 +805,10 @@ fun FilesScreen(
     }
 
     contextTargetFile?.let { file ->
-        ModalBottomSheet(onDismissRequest = { contextTargetFile = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { contextTargetFile = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -897,7 +912,10 @@ fun FilesScreen(
     }
 
     contextTargetFolder?.let { folder ->
-        ModalBottomSheet(onDismissRequest = { contextTargetFolder = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { contextTargetFolder = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

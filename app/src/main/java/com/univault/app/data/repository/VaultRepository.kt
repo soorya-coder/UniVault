@@ -26,7 +26,8 @@ class VaultRepository(
     private val folderDao: FolderDao,
     private val fileDao: FileDao,
     private val viewerStateDao: ViewerStateDao,
-    val storage: LocalFileStorage
+    val storage: LocalFileStorage,
+    private val onVaultChanged: (() -> Unit)? = null
 ) {
 
     fun observeFoldersInParent(parentId: Long?): Flow<List<FolderItem>> =
@@ -129,7 +130,7 @@ class VaultRepository(
                 throw IllegalArgumentException("Folder '$sanitized' already exists here")
             }
             val now = System.currentTimeMillis()
-            folderDao.insert(
+            val newId = folderDao.insert(
                 VaultFolderEntity(
                     name = sanitized,
                     parentId = parentId,
@@ -140,6 +141,8 @@ class VaultRepository(
                     lastAccessedAt = now
                 )
             )
+            onVaultChanged?.invoke()
+            newId
         }
     }
 
@@ -180,7 +183,7 @@ class VaultRepository(
             val category = FileTypeResolver.resolveCategory(ext, mime)
             val now = System.currentTimeMillis()
 
-            if (existing != null && overwriteExisting) {
+            val domain = if (existing != null && overwriteExisting) {
                 storage.deleteFile(existing.storagePath)
                 val updated = existing.copy(
                     storagePath = destFile.absolutePath,
@@ -212,6 +215,8 @@ class VaultRepository(
                 val id = fileDao.insert(entity)
                 entity.copy(id = id).toDomain()
             }
+            onVaultChanged?.invoke()
+            domain
         }
     }
 
@@ -248,6 +253,7 @@ class VaultRepository(
                 sourceApp = sourceApp
             )
             val id = fileDao.insert(entity)
+            onVaultChanged?.invoke()
             entity.copy(id = id).toDomain()
         }
     }
@@ -277,6 +283,7 @@ class VaultRepository(
                 modifiedAt = now
             )
             val id = fileDao.insert(entity)
+            onVaultChanged?.invoke()
             entity.copy(id = id).toDomain()
         }
     }
@@ -287,6 +294,8 @@ class VaultRepository(
             val f = File(entity.storagePath)
             f.writeText(newContent, Charsets.UTF_8)
             fileDao.updateFileStats(fileId, f.length(), System.currentTimeMillis())
+            onVaultChanged?.invoke()
+            Unit
         }
     }
 
@@ -298,6 +307,7 @@ class VaultRepository(
             val mime = FileTypeResolver.resolveMimeType(sanitized)
             val cat = FileTypeResolver.resolveCategory(ext, mime)
             fileDao.rename(fileId, sanitized, ext, mime, cat.name, newName.trim().startsWith("."))
+            onVaultChanged?.invoke()
             UndoAction.RenameFile("Renamed to $sanitized", fileId, existing.name)
         }
     }
@@ -307,6 +317,7 @@ class VaultRepository(
             val existing = folderDao.getById(folderId) ?: throw IllegalStateException("Folder not found")
             val sanitized = FileTypeResolver.sanitizeFileName(newName)
             folderDao.rename(folderId, sanitized, newName.trim().startsWith("."))
+            onVaultChanged?.invoke()
             UndoAction.RenameFolder("Renamed folder to $sanitized", folderId, existing.name)
         }
     }
@@ -344,6 +355,7 @@ class VaultRepository(
             folderDao.move(id, targetFolderId)
         }
         val count = fileIds.size + prevFolders.size
+        onVaultChanged?.invoke()
         UndoAction.MoveFiles("Moved $count item(s)", prevFiles, prevFolders)
     }
 
@@ -374,6 +386,7 @@ class VaultRepository(
             )
             copied++
         }
+        if (copied > 0) onVaultChanged?.invoke()
         copied
     }
 
@@ -396,6 +409,7 @@ class VaultRepository(
         if (allFolderIds.isNotEmpty()) folderDao.setTrashed(allFolderIds.toList(), true, now)
 
         val total = fileIds.size + folderIds.size
+        onVaultChanged?.invoke()
         UndoAction.DeleteFiles("Moved $total item(s) to Trash (30 days)", allFileIds.toList(), allFolderIds.toList())
     }
 
@@ -405,6 +419,7 @@ class VaultRepository(
     suspend fun restoreFromTrash(fileIds: List<Long>, folderIds: List<Long>) = withContext(Dispatchers.IO) {
         if (fileIds.isNotEmpty()) fileDao.setTrashed(fileIds, false, null)
         if (folderIds.isNotEmpty()) folderDao.setTrashed(folderIds, false, null)
+        onVaultChanged?.invoke()
     }
 
     suspend fun permanentlyDelete(fileIds: List<Long>, folderIds: List<Long>) = withContext(Dispatchers.IO) {
@@ -415,6 +430,7 @@ class VaultRepository(
         if (folderIds.isNotEmpty()) {
             folderDao.deleteByIds(folderIds)
         }
+        onVaultChanged?.invoke()
     }
 
     suspend fun emptyTrash(fileIds: List<Long>, folderIds: List<Long>) = permanentlyDelete(fileIds, folderIds)
@@ -430,6 +446,7 @@ class VaultRepository(
         if (expiredFolders.isNotEmpty()) {
             folderDao.deleteByIds(expiredFolders.map { it.id })
         }
+        if (expiredFiles.isNotEmpty() || expiredFolders.isNotEmpty()) onVaultChanged?.invoke()
         expiredFiles.size + expiredFolders.size
     }
 
@@ -457,6 +474,7 @@ class VaultRepository(
                 folderDao.rename(action.folderId, action.previousName, action.previousName.startsWith("."))
             }
         }
+        onVaultChanged?.invoke()
     }
 
     suspend fun getViewerState(fileId: Long): ViewerState? = viewerStateDao.get(fileId)?.let {
