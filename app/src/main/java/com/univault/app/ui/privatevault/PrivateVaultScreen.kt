@@ -162,7 +162,10 @@ fun PrivateVaultScreen(
                 importJob = null
                 val msg = buildString {
                     append("Encrypted ${summary.importedCount} item(s).")
-                    if (summary.failedCount > 0) append(" ${summary.failedCount} failed.")
+                    if (summary.failedCount > 0) {
+                        append(" ${summary.failedCount} failed.")
+                        summary.lastError?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                    }
                 }
                 snackbarHostState.showSnackbar(msg)
             }

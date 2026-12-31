@@ -339,7 +339,9 @@ class PrivateVaultRepository(
                                 }
                                 encOut.flush()
                             }
-                            rawOut.fd.sync()
+                            if (rawOut.fd.valid()) {
+                                runCatching { rawOut.fd.sync() }
+                            }
                         }
                     } ?: throw IllegalStateException("Cannot read selected file.")
                     onProgress(ImportProgress(idx + 1, total, displayName, copied, sizeHint))
