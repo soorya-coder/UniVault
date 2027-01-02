@@ -2,8 +2,12 @@ package com.univault.app.data.media
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 enum class MediaAccessLevel {
@@ -13,6 +17,26 @@ enum class MediaAccessLevel {
 }
 
 object MediaPermissionHelper {
+
+    fun hasAllFilesAccess(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun buildAllFilesAccessIntent(context: Context): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val appIntent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        return if (appIntent.resolveActivity(context.packageManager) != null) {
+            appIntent
+        } else {
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        }
+    }
 
     fun requiredMediaPermissions(): Array<String> {
         return when {
@@ -32,6 +56,7 @@ object MediaPermissionHelper {
     }
 
     fun getVisualMediaAccess(context: Context): MediaAccessLevel {
+        if (hasAllFilesAccess(context)) return MediaAccessLevel.FULL
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
                 val fullImages = isGranted(context, Manifest.permission.READ_MEDIA_IMAGES)
@@ -60,6 +85,7 @@ object MediaPermissionHelper {
     }
 
     fun hasImagesAccess(context: Context): Boolean {
+        if (hasAllFilesAccess(context)) return true
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
                 isGranted(context, Manifest.permission.READ_MEDIA_IMAGES) ||
@@ -71,6 +97,7 @@ object MediaPermissionHelper {
     }
 
     fun hasVideoAccess(context: Context): Boolean {
+        if (hasAllFilesAccess(context)) return true
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
                 isGranted(context, Manifest.permission.READ_MEDIA_VIDEO) ||
@@ -82,6 +109,7 @@ object MediaPermissionHelper {
     }
 
     fun hasAudioAccess(context: Context): Boolean {
+        if (hasAllFilesAccess(context)) return true
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             isGranted(context, Manifest.permission.READ_MEDIA_AUDIO)
         } else {
@@ -90,7 +118,7 @@ object MediaPermissionHelper {
     }
 
     fun hasAnyMediaAccess(context: Context): Boolean =
-        hasImagesAccess(context) || hasVideoAccess(context) || hasAudioAccess(context)
+        hasAllFilesAccess(context) || hasImagesAccess(context) || hasVideoAccess(context) || hasAudioAccess(context)
 
     fun accessExplanation(level: MediaAccessLevel): String = when (level) {
         MediaAccessLevel.FULL -> "Full access to device photos, videos, and media."

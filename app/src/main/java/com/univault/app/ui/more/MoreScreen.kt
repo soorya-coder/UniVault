@@ -163,9 +163,22 @@ fun MoreScreen(
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(
                             Icons.Rounded.Security,
-                            "Device Media Permissions",
-                            "Status: ${accessLevel.name} · $imageCount photos · $videoCount videos"
-                        ) { permLauncher.launch(MediaPermissionHelper.requiredMediaPermissions()) }
+                            if (hasRootAccess) "All Files Access (Granted)" else "Grant All Files Access",
+                            if (hasRootAccess) "Full access enabled · $imageCount photos · $videoCount videos"
+                            else "Tap to allow managing & viewing all folders and files in Internal Storage"
+                        ) {
+                            if (hasRootAccess) {
+                                permLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
+                            } else {
+                                val intent = MediaPermissionHelper.buildAllFilesAccessIntent(context)
+                                if (intent != null) {
+                                    runCatching { context.startActivity(intent) }
+                                        .onFailure { scope.launch { snackbarHostState.showSnackbar("Open Settings → Apps → UniVault → All files access") } }
+                                } else {
+                                    permLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
+                                }
+                            }
+                        }
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         MoreItemRow(
                             Icons.Rounded.CreateNewFolder,

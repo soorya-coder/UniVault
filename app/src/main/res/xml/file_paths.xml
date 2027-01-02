@@ -3,4 +3,5 @@
     <files-path name="vault_files" path="vault/" />
     <cache-path name="preview_cache" path="previews/" />
     <cache-path name="export_cache" path="exports/" />
+    <external-path name="external_files" path="." />
 </paths>
