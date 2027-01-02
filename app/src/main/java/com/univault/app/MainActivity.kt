@@ -722,6 +722,9 @@ private fun UniVaultRoot(
                             navController.navigate(NavRoutes.viewer(id)) {
                                 popUpTo(NavRoutes.URI_VIEWER) { inclusive = true }
                             }
+                        },
+                        onOpenExtractedFile = { id ->
+                            navController.navigate(NavRoutes.viewer(id))
                         }
                     )
                 }
