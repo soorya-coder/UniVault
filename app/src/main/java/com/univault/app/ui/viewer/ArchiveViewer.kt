@@ -1,5 +1,6 @@
 package com.univault.app.ui.viewer
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +63,75 @@ import com.univault.app.ui.components.TextInputDialog
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
+
+private data class ArchiveDisplayRow(
+    val key: String,
+    val name: String,
+    val fullPath: String,
+    val isDirectory: Boolean,
+    val childCount: Int = 0,
+    val entry: ArchiveEntryItem? = null
+)
+
+private fun normalizeArchivePath(raw: String): String =
+    raw.replace('\\', '/').removePrefix("./").trimStart('/')
+
+private fun buildArchiveRowsForDirectory(
+    allEntries: List<ArchiveEntryItem>,
+    currentDir: String
+): List<ArchiveDisplayRow> {
+    val prefix = normalizeArchivePath(currentDir).let { if (it.isEmpty() || it.endsWith('/')) it else "$it/" }
+    val folders = LinkedHashMap<String, MutableSet<String>>() // folderName -> direct child names
+    val files = mutableListOf<ArchiveDisplayRow>()
+
+    for (entry in allEntries) {
+        val norm = normalizeArchivePath(entry.path)
+        if (norm.isEmpty()) continue
+        if (!norm.startsWith(prefix)) continue
+        val remainder = norm.removePrefix(prefix)
+        if (remainder.isEmpty()) continue
+
+        val slashIdx = remainder.indexOf('/')
+        if (slashIdx >= 0) {
+            val folderName = remainder.substring(0, slashIdx)
+            if (folderName.isNotEmpty()) {
+                val children = folders.getOrPut(folderName) { linkedSetOf() }
+                val afterFolder = remainder.substring(slashIdx + 1)
+                if (afterFolder.isNotEmpty()) {
+                    children.add(afterFolder.substringBefore('/'))
+                }
+            }
+        } else if (entry.isDirectory) {
+            folders.getOrPut(remainder) { linkedSetOf() }
+        } else {
+            files.add(
+                ArchiveDisplayRow(
+                    key = "f:$norm",
+                    name = remainder,
+                    fullPath = entry.path,
+                    isDirectory = false,
+                    entry = entry
+                )
+            )
+        }
+    }
+
+    val folderRows = folders.entries
+        .map { (name, children) ->
+            val path = "$prefix$name/"
+            ArchiveDisplayRow(
+                key = "d:$path",
+                name = name,
+                fullPath = path,
+                isDirectory = true,
+                childCount = children.size
+            )
+        }
+        .sortedBy { it.name.lowercase() }
+
+    val fileRows = files.sortedBy { it.name.lowercase() }
+    return folderRows + fileRows
+}
 
 @Composable
 fun ArchiveViewer(
@@ -105,6 +177,19 @@ fun ArchiveViewerContent(
     var showExtractAllMenu by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
+
+    // Hierarchical navigation state preserved across child file opens
+    var currentDir by rememberSaveable(archiveFile.absolutePath) { mutableStateOf("") }
+
+    fun navigateUp() {
+        val trimmed = currentDir.trimEnd('/')
+        val parent = trimmed.substringBeforeLast('/', "")
+        currentDir = if (parent.isEmpty()) "" else "$parent/"
+    }
+
+    BackHandler(enabled = currentDir.isNotEmpty()) {
+        navigateUp()
+    }
 
     // Pending single-entry or full archive export to a user-selected SAF folder
     var pendingEntryForDeviceSave by remember { mutableStateOf<ArchiveEntryItem?>(null) }
@@ -214,9 +299,25 @@ fun ArchiveViewerContent(
         return
     }
 
-    val visible = remember(entries, searchQuery) {
-        if (searchQuery.isBlank()) entries!!
-        else entries!!.filter { it.path.contains(searchQuery, ignoreCase = true) }
+    val allEntries = entries!!
+    val visibleRows = remember(allEntries, currentDir, searchQuery) {
+        if (searchQuery.isNotBlank()) {
+            allEntries
+                .filter { it.path.contains(searchQuery, ignoreCase = true) }
+                .map { entry ->
+                    val norm = normalizeArchivePath(entry.path)
+                    val path = if (entry.isDirectory && !norm.endsWith('/')) "$norm/" else norm
+                    ArchiveDisplayRow(
+                        key = if (entry.isDirectory) "sd:$path" else "sf:$norm",
+                        name = entry.name.ifEmpty { norm.trimEnd('/').substringAfterLast('/') },
+                        fullPath = if (entry.isDirectory) path else entry.path,
+                        isDirectory = entry.isDirectory,
+                        entry = if (entry.isDirectory) null else entry
+                    )
+                }
+        } else {
+            buildArchiveRowsForDirectory(allEntries, currentDir)
+        }
     }
 
     fun extractAllToVault() {
@@ -281,7 +382,7 @@ fun ArchiveViewerContent(
                         Icon(Icons.Rounded.Archive, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            "${entries!!.count { !it.isDirectory }} files in archive",
+                            "${allEntries.count { !it.isDirectory }} files in archive",
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -319,6 +420,33 @@ fun ArchiveViewerContent(
                         }
                     }
                 }
+
+                if (currentDir.isNotEmpty() && searchQuery.isBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { navigateUp() }, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Parent folder",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = currentDir.trimEnd('/'),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
                 if (isBusy) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     statusText?.let {
@@ -335,126 +463,151 @@ fun ArchiveViewerContent(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 6.dp)
-        ) {
-            items(visible, key = { it.path }) { entry ->
-                val ext = FileTypeResolver.extractExtension(entry.name)
-                val cat = FileTypeResolver.resolveCategory(ext)
-                var showRowMenu by remember(entry.path) { mutableStateOf(false) }
+        if (visibleRows.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    if (searchQuery.isNotBlank()) "No matching entries" else "Empty folder",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 6.dp)
+            ) {
+                items(visibleRows, key = { it.key }) { row ->
+                    val entry = row.entry
+                    val ext = FileTypeResolver.extractExtension(row.name)
+                    val cat = FileTypeResolver.resolveCategory(ext)
+                    var showRowMenu by remember(row.key) { mutableStateOf(false) }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !entry.isDirectory && !entry.isEncrypted && !isBusy) {
-                            scope.launch {
-                                isBusy = true
-                                statusText = "Opening ${entry.name}..."
-                                val tempDir = File(repository.storage.previewCacheDir, "inner_${UUID.randomUUID()}")
-                                archiveService.extractEntry(archiveFile, entry.path, tempDir, password)
-                                    .onSuccess { extracted ->
-                                        repository.importLocalFile(
-                                            source = extracted,
-                                            desiredName = entry.name,
-                                            folderId = targetFolderId,
-                                            sourceApp = "Extracted from $archiveName"
-                                        ).onSuccess { imported ->
-                                            onOpenExtractedFile(imported.id)
-                                        }.onFailure { err ->
-                                            onMessage(err.message ?: "Could not open entry")
-                                        }
-                                    }
-                                    .onFailure { onMessage(it.message ?: "Could not extract entry") }
-                                runCatching { tempDir.deleteRecursively() }
-                                statusText = null
-                                isBusy = false
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (entry.isDirectory) {
-                        Icon(
-                            Icons.Rounded.Folder,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(38.dp).padding(4.dp)
-                        )
-                    } else {
-                        FileIconBadge(cat, ext, 38.dp)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            entry.name.ifEmpty { entry.path },
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            if (entry.isDirectory) entry.path else "${entry.path} · ${FileTypeResolver.formatSize(entry.uncompressedSize)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (entry.isEncrypted) {
-                        Icon(
-                            Icons.Rounded.Lock,
-                            "Encrypted",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else if (!entry.isDirectory) {
-                        Box {
-                            IconButton(
-                                enabled = !isBusy,
-                                onClick = { showRowMenu = true }
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = "Save extracted file")
-                            }
-                            DropdownMenu(
-                                expanded = showRowMenu,
-                                onDismissRequest = { showRowMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Save to Device Folder…") },
-                                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
-                                    onClick = {
-                                        showRowMenu = false
-                                        pendingExtractAllForDeviceSave = false
-                                        pendingEntryForDeviceSave = entry
-                                        folderPickerLauncher.launch(null)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Save to Vault") },
-                                    leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) },
-                                    onClick = {
-                                        showRowMenu = false
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isBusy) {
+                                if (row.isDirectory) {
+                                    currentDir = row.fullPath.let { if (it.endsWith('/')) it else "$it/" }
+                                } else if (entry != null) {
+                                    if (entry.isEncrypted) {
+                                        onMessage("Encrypted archive entry is not supported for direct preview")
+                                    } else {
                                         scope.launch {
                                             isBusy = true
-                                            statusText = "Extracting ${entry.name}..."
-                                            val tempDir = File(repository.storage.previewCacheDir, "single_${UUID.randomUUID()}")
+                                            statusText = "Opening ${entry.name}..."
+                                            val tempDir = File(repository.storage.previewCacheDir, "inner_${UUID.randomUUID()}")
                                             archiveService.extractEntry(archiveFile, entry.path, tempDir, password)
                                                 .onSuccess { extracted ->
                                                     repository.importLocalFile(
-                                                        extracted,
-                                                        entry.name,
-                                                        targetFolderId,
-                                                        "Extracted from $archiveName"
-                                                    ).onSuccess { onMessage("Saved ${it.name} to Vault") }
+                                                        source = extracted,
+                                                        desiredName = entry.name,
+                                                        folderId = targetFolderId,
+                                                        sourceApp = "Extracted from $archiveName"
+                                                    ).onSuccess { imported ->
+                                                        onOpenExtractedFile(imported.id)
+                                                    }.onFailure { err ->
+                                                        onMessage(err.message ?: "Could not open entry")
+                                                    }
                                                 }
-                                                .onFailure { onMessage(it.message ?: "Extraction failed") }
+                                                .onFailure { onMessage(it.message ?: "Could not extract entry") }
                                             runCatching { tempDir.deleteRecursively() }
                                             statusText = null
                                             isBusy = false
                                         }
                                     }
-                                )
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (row.isDirectory) {
+                            Icon(
+                                Icons.Rounded.Folder,
+                                null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(38.dp).padding(4.dp)
+                            )
+                        } else {
+                            FileIconBadge(cat, ext, 38.dp)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                row.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (row.isDirectory) {
+                                    if (searchQuery.isNotBlank()) row.fullPath
+                                    else "${row.childCount} item${if (row.childCount == 1) "" else "s"}"
+                                } else if (entry != null) {
+                                    if (searchQuery.isNotBlank()) "${entry.path} · ${FileTypeResolver.formatSize(entry.uncompressedSize)}"
+                                    else FileTypeResolver.formatSize(entry.uncompressedSize)
+                                } else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (entry?.isEncrypted == true) {
+                            Icon(
+                                Icons.Rounded.Lock,
+                                "Encrypted",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else if (!row.isDirectory && entry != null) {
+                            Box {
+                                IconButton(
+                                    enabled = !isBusy,
+                                    onClick = { showRowMenu = true }
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "Save extracted file")
+                                }
+                                DropdownMenu(
+                                    expanded = showRowMenu,
+                                    onDismissRequest = { showRowMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Save to Device Folder…") },
+                                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                                        onClick = {
+                                            showRowMenu = false
+                                            pendingExtractAllForDeviceSave = false
+                                            pendingEntryForDeviceSave = entry
+                                            folderPickerLauncher.launch(null)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Save to Vault") },
+                                        leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) },
+                                        onClick = {
+                                            showRowMenu = false
+                                            scope.launch {
+                                                isBusy = true
+                                                statusText = "Extracting ${entry.name}..."
+                                                val tempDir = File(repository.storage.previewCacheDir, "single_${UUID.randomUUID()}")
+                                                archiveService.extractEntry(archiveFile, entry.path, tempDir, password)
+                                                    .onSuccess { extracted ->
+                                                        repository.importLocalFile(
+                                                            extracted,
+                                                            entry.name,
+                                                            targetFolderId,
+                                                            "Extracted from $archiveName"
+                                                        ).onSuccess { onMessage("Saved ${it.name} to Vault") }
+                                                    }
+                                                    .onFailure { onMessage(it.message ?: "Extraction failed") }
+                                                runCatching { tempDir.deleteRecursively() }
+                                                statusText = null
+                                                isBusy = false
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

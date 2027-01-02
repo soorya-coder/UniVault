@@ -2,6 +2,7 @@ package com.univault.app.ui.files
 
 import android.net.Uri
 import android.os.Environment
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -197,6 +198,17 @@ fun DeviceExplorerPane(
     }
 
     val currentFsDir = fsStack.lastOrNull()
+    BackHandler(enabled = currentFsDir != null || currentSaf != null || activeCategoryPrefix != null) {
+        selectedUris = emptySet()
+        when {
+            currentFsDir != null -> fsStack.removeAt(fsStack.lastIndex)
+            currentSaf != null -> safStack.removeAt(safStack.lastIndex)
+            activeCategoryPrefix != null -> {
+                activeCategoryPrefix = null
+                activeFilter = "All"
+            }
+        }
+    }
     LaunchedEffect(currentFsDir, showHiddenFiles, fsRefreshSeq) {
         selectedUris = emptySet()
         if (currentFsDir != null) {

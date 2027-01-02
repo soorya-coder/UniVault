@@ -1,5 +1,6 @@
 package com.univault.app.ui.files
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -174,6 +175,15 @@ fun FilesScreen(
     var showMoveSheet by remember { mutableStateOf(false) }
     var showCopySheet by remember { mutableStateOf(false) }
     var showCreateZipDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = inSelectionMode || (activeSourceTab == 1 && currentFolderId != null)) {
+        if (inSelectionMode) {
+            selectedFileIds = emptySet()
+            selectedFolderIds = emptySet()
+        } else {
+            currentFolderId = breadcrumbs.dropLast(1).lastOrNull()?.id
+        }
+    }
 
     LaunchedEffect(currentFolderId) {
         breadcrumbs = repository.getBreadcrumbs(currentFolderId)
