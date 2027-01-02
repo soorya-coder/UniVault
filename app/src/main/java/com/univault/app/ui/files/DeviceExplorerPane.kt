@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -56,9 +58,11 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +75,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -155,10 +161,14 @@ fun DeviceExplorerPane(
 
     // Direct Internal Storage filesystem browser (when All files access is granted)
     val fsStack = remember { mutableStateListOf<File>() }
-    var fsEntries by remember { mutableStateOf<List<File>>(emptyList()) }
+    var fsEntries by remember { mutableStateOf<List<FsEntrySnapshot>>(emptyList()) }
+    var fsLoading by remember { mutableStateOf(false) }
     var fsError by remember { mutableStateOf<String?>(null) }
     var fsRefreshSeq by remember { mutableStateOf(0) }
     var showHiddenFiles by remember { mutableStateOf(false) }
+    var fsSortMode by remember { mutableStateOf("name") } // "name" | "date" | "size"
+    var showFsSortMenu by remember { mutableStateOf(false) }
+    val folderCountCache = remember { mutableStateMapOf<String, Int>() }
 
     // Multi-file selection for importing directly into Vault
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
@@ -209,18 +219,50 @@ fun DeviceExplorerPane(
             }
         }
     }
-    LaunchedEffect(currentFsDir, showHiddenFiles, fsRefreshSeq) {
+    LaunchedEffect(currentFsDir, showHiddenFiles, fsRefreshSeq, fsSortMode) {
         selectedUris = emptySet()
         if (currentFsDir != null) {
             fsError = null
+            fsLoading = true
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     val raw = currentFsDir.listFiles()
                         ?: return@runCatching null
-                    raw.filter { showHiddenFiles || !it.name.startsWith('.') }
-                        .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+                    val snapshots = raw.asSequence()
+                        .filter { showHiddenFiles || !it.name.startsWith('.') }
+                        .map { f ->
+                            val isDir = f.isDirectory
+                            val name = f.name
+                            val ext = if (isDir) "" else FileTypeResolver.extractExtension(name)
+                            FsEntrySnapshot(
+                                file = f,
+                                name = name,
+                                path = f.absolutePath,
+                                isDirectory = isDir,
+                                sizeBytes = if (isDir) 0L else f.length(),
+                                lastModified = f.lastModified(),
+                                ext = ext,
+                                mimeType = if (isDir) "" else FileTypeResolver.resolveMimeType(name)
+                            )
+                        }
+                        .toList()
+                    when (fsSortMode) {
+                        "date" -> snapshots.sortedWith(
+                            compareByDescending<FsEntrySnapshot> { it.isDirectory }
+                                .thenByDescending { it.lastModified }
+                        )
+                        "size" -> snapshots.sortedWith(
+                            compareByDescending<FsEntrySnapshot> { it.isDirectory }
+                                .thenByDescending { it.sizeBytes }
+                        )
+                        else -> snapshots.sortedWith(
+                            compareByDescending<FsEntrySnapshot> { it.isDirectory }
+                                .thenBy { it.name.lowercase() }
+                        )
+                    }
                 }
             }
+            fsLoading = false
             loaded.fold(
                 onSuccess = { list ->
                     if (list == null) {
@@ -269,28 +311,22 @@ fun DeviceExplorerPane(
         if (currentFsDir != null) {
             val filteredFs = remember(fsEntries, activeFilter) {
                 if (activeFilter == "All") fsEntries
-                else fsEntries.filter { f ->
-                    if (f.isDirectory) return@filter true
-                    val ext = FileTypeResolver.extractExtension(f.name)
+                else fsEntries.filter { e ->
+                    if (e.isDirectory) return@filter true
                     when (activeFilter) {
-                        "PDF" -> ext == "pdf"
-                        "Images" -> ext in FileTypeResolver.imageExtensions
-                        "Videos" -> ext in FileTypeResolver.videoExtensions
-                        "Docs" -> ext in setOf("doc", "docx", "txt", "md", "rtf", "xls", "xlsx", "ppt", "pptx", "csv")
-                        "Code" -> ext in FileTypeResolver.codeExtensions
-                        "Archives" -> ext in FileTypeResolver.archiveExtensions
+                        "PDF" -> e.ext == "pdf"
+                        "Images" -> e.ext in FileTypeResolver.imageExtensions
+                        "Videos" -> e.ext in FileTypeResolver.videoExtensions
+                        "Docs" -> e.ext in setOf("doc", "docx", "txt", "md", "rtf", "xls", "xlsx", "ppt", "pptx", "csv")
+                        "Code" -> e.ext in FileTypeResolver.codeExtensions
+                        "Archives" -> e.ext in FileTypeResolver.archiveExtensions
                         else -> true
                     }
                 }
             }
-            val selectableFiles = remember(filteredFs, storage) {
-                filteredFs.filterNot { it.isDirectory }
-                    .mapNotNull { f -> runCatching { f to storage.getShareableUri(f).toString() }.getOrNull() }
-            }
-            val fsImages = remember(filteredFs, storage) {
-                filteredFs.filter { !it.isDirectory && FileTypeResolver.extractExtension(it.name) in FileTypeResolver.imageExtensions }
-                    .mapNotNull { f -> runCatching { f to storage.getShareableUri(f).toString() }.getOrNull() }
-            }
+            val dirCount = remember(filteredFs) { filteredFs.count { it.isDirectory } }
+            val fileCount = remember(filteredFs) { filteredFs.size - dirCount }
+            val filePaths = remember(filteredFs) { filteredFs.filterNot { it.isDirectory }.map { it.path } }
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -311,12 +347,32 @@ fun DeviceExplorerPane(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        currentFsDir.absolutePath,
+                        if (fsLoading) currentFsDir.absolutePath
+                        else "${currentFsDir.absolutePath} · $dirCount folder${if (dirCount == 1) "" else "s"} · $fileCount file${if (fileCount == 1) "" else "s"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                Box {
+                    IconButton(onClick = { showFsSortMenu = true }) {
+                        Icon(Icons.AutoMirrored.Rounded.Sort, "Sort", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = showFsSortMenu, onDismissRequest = { showFsSortMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (fsSortMode == "name") "Name ✓" else "Name") },
+                            onClick = { fsSortMode = "name"; showFsSortMenu = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (fsSortMode == "date") "Date modified ✓" else "Date modified") },
+                            onClick = { fsSortMode = "date"; showFsSortMenu = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (fsSortMode == "size") "Size ✓" else "Size") },
+                            onClick = { fsSortMode = "size"; showFsSortMenu = false }
+                        )
+                    }
                 }
                 IconButton(onClick = { showHiddenFiles = !showHiddenFiles }) {
                     Icon(
@@ -325,10 +381,10 @@ fun DeviceExplorerPane(
                         tint = if (showHiddenFiles) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (selectableFiles.isNotEmpty()) {
+                if (filePaths.isNotEmpty()) {
                     IconButton(onClick = {
-                        selectedUris = if (selectedUris.size == selectableFiles.size) emptySet()
-                        else selectableFiles.map { it.second }.toSet()
+                        selectedUris = if (selectedUris.size == filePaths.size) emptySet()
+                        else filePaths.toSet()
                     }) {
                         Icon(
                             Icons.Rounded.SelectAll,
@@ -337,22 +393,28 @@ fun DeviceExplorerPane(
                         )
                     }
                 }
-                SourceBadgeChip("ALL")
             }
 
             AnimatedVisibility(visible = inSelection) {
                 MultiImportSelectionBar(
                     count = selectedUris.size,
-                    allSelected = selectableFiles.isNotEmpty() && selectedUris.size == selectableFiles.size,
+                    allSelected = filePaths.isNotEmpty() && selectedUris.size == filePaths.size,
                     onSelectAll = {
-                        selectedUris = if (selectedUris.size == selectableFiles.size) emptySet()
-                        else selectableFiles.map { it.second }.toSet()
+                        selectedUris = if (selectedUris.size == filePaths.size) emptySet()
+                        else filePaths.toSet()
                     },
                     onClear = { selectedUris = emptySet() },
                     onImport = {
-                        val list = selectedUris.map { Uri.parse(it) }
+                        val pickedPaths = selectedUris.toList()
                         selectedUris = emptySet()
-                        onImportUris(list)
+                        scope.launch {
+                            val uris = withContext(Dispatchers.IO) {
+                                pickedPaths.mapNotNull { p ->
+                                    runCatching { storage.getShareableUri(File(p)) }.getOrNull()
+                                }
+                            }
+                            if (uris.isNotEmpty()) onImportUris(uris)
+                        }
                     }
                 )
             }
@@ -373,7 +435,11 @@ fun DeviceExplorerPane(
                 }
             }
 
-            if (fsError != null) {
+            if (fsLoading && filteredFs.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (fsError != null) {
                 Text(fsError!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
             } else if (filteredFs.isEmpty()) {
                 Text(
@@ -385,72 +451,120 @@ fun DeviceExplorerPane(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp)
                 ) {
-                    item {
-                        IosGroupedSection {
-                            filteredFs.forEachIndexed { idx, file ->
-                                if (idx > 0) IosInsetDivider(leadingInset = 68.dp)
-                                val uri = remember(file.absolutePath) {
-                                    if (file.isDirectory) null
-                                    else runCatching { storage.getShareableUri(file) }.getOrNull()
+                    itemsIndexed(filteredFs, key = { _, e -> e.path }) { idx, entry ->
+                        val cachedCount = if (entry.isDirectory) folderCountCache[entry.path] else null
+                        if (entry.isDirectory && cachedCount == null) {
+                            LaunchedEffect(entry.path, showHiddenFiles) {
+                                val count = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        entry.file.listFiles()?.count { showHiddenFiles || !it.name.startsWith('.') } ?: -1
+                                    }.getOrDefault(-1)
                                 }
-                                val uriStr = uri?.toString()
-                                val mime = remember(file.name) {
-                                    if (file.isDirectory) "" else FileTypeResolver.resolveMimeType(file.name)
+                                folderCountCache[entry.path] = count
+                            }
+                        }
+
+                        // Resolve thumbnail URI lazily ONLY for visible image/video rows off the main thread
+                        val needsThumb = !entry.isDirectory &&
+                            (entry.ext in FileTypeResolver.imageExtensions || entry.ext in FileTypeResolver.videoExtensions)
+                        val thumbUri by produceState<Uri?>(initialValue = null, entry.path, needsThumb) {
+                            if (needsThumb) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching { storage.getShareableUri(entry.file) }.getOrNull()
                                 }
-                                LocalFsEntryRow(
-                                    file = file,
-                                    mimeType = mime,
-                                    thumbnailUri = uri,
-                                    inSelection = inSelection,
-                                    selected = uriStr != null && uriStr in selectedUris,
-                                    onClick = {
-                                        if (file.isDirectory) {
-                                            if (!inSelection) fsStack.add(file)
-                                        } else if (uriStr != null) {
-                                            if (inSelection) {
-                                                toggleUri(uriStr)
-                                            } else {
-                                                val imgIdx = fsImages.indexOfFirst { it.first.absolutePath == file.absolutePath }
-                                                if (imgIdx >= 0) {
-                                                    MediaSessionHolder.setPhotoQueue(fsImages.map { it.second }, imgIdx)
-                                                    onOpenPhotoCollection()
-                                                } else {
-                                                    onOpenDeviceFile(uriStr, mime, file.name)
-                                                }
-                                            }
+                            }
+                        }
+
+                        LocalFsEntryRow(
+                            entry = entry,
+                            childCount = cachedCount,
+                            thumbnailUri = thumbUri,
+                            inSelection = inSelection,
+                            selected = entry.path in selectedUris,
+                            onClick = {
+                                if (entry.isDirectory) {
+                                    if (!inSelection) fsStack.add(entry.file)
+                                } else if (inSelection) {
+                                    toggleUri(entry.path)
+                                } else if (entry.ext in FileTypeResolver.imageExtensions) {
+                                    scope.launch {
+                                        val (queue, targetIdx) = withContext(Dispatchers.IO) {
+                                            val imgs = filteredFs.filter { !it.isDirectory && it.ext in FileTypeResolver.imageExtensions }
+                                            val uris = imgs.mapNotNull { runCatching { storage.getShareableUri(it.file).toString() }.getOrNull() }
+                                            val hit = imgs.indexOfFirst { it.path == entry.path }.coerceAtLeast(0)
+                                            uris to hit
+                                        }
+                                        if (queue.isNotEmpty()) {
+                                            MediaSessionHolder.setPhotoQueue(queue, targetIdx.coerceAtMost(queue.lastIndex))
+                                            onOpenPhotoCollection()
                                         } else {
-                                            onMessage("Could not open ${file.name}")
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (!file.isDirectory && uriStr != null) toggleUri(uriStr)
-                                    },
-                                    onImportToVault = { uri?.let { onImportUris(listOf(it)) } },
-                                    onShare = {
-                                        uri?.let {
-                                            runCatching { context.startActivity(mediaRepository.buildShareUriIntent(it, mime, file.name)) }
-                                        }
-                                    },
-                                    onOpenExternal = {
-                                        uri?.let {
-                                            runCatching { context.startActivity(mediaRepository.buildOpenWithUriIntent(it, mime)) }
-                                        }
-                                    },
-                                    onDelete = {
-                                        scope.launch {
-                                            val deleted = withContext(Dispatchers.IO) { runCatching { file.delete() }.getOrDefault(false) }
-                                            if (deleted) {
-                                                onMessage("Deleted ${file.name}")
-                                                fsRefreshSeq++
-                                            } else {
-                                                onMessage("Could not delete ${file.name}")
-                                            }
+                                            onMessage("Could not open ${entry.name}")
                                         }
                                     }
-                                )
+                                } else {
+                                    scope.launch {
+                                        val uri = withContext(Dispatchers.IO) {
+                                            runCatching { storage.getShareableUri(entry.file) }.getOrNull()
+                                        }
+                                        if (uri != null) {
+                                            onOpenDeviceFile(uri.toString(), entry.mimeType, entry.name)
+                                        } else {
+                                            onMessage("Could not open ${entry.name}")
+                                        }
+                                    }
+                                }
+                            },
+                            onLongClick = {
+                                if (!entry.isDirectory) toggleUri(entry.path)
+                            },
+                            onImportToVault = {
+                                scope.launch {
+                                    val uri = withContext(Dispatchers.IO) {
+                                        runCatching { storage.getShareableUri(entry.file) }.getOrNull()
+                                    }
+                                    if (uri != null) onImportUris(listOf(uri))
+                                }
+                            },
+                            onShare = {
+                                scope.launch {
+                                    val uri = withContext(Dispatchers.IO) {
+                                        runCatching { storage.getShareableUri(entry.file) }.getOrNull()
+                                    }
+                                    uri?.let {
+                                        runCatching { context.startActivity(mediaRepository.buildShareUriIntent(it, entry.mimeType, entry.name)) }
+                                    }
+                                }
+                            },
+                            onOpenExternal = {
+                                scope.launch {
+                                    val uri = withContext(Dispatchers.IO) {
+                                        runCatching { storage.getShareableUri(entry.file) }.getOrNull()
+                                    }
+                                    uri?.let {
+                                        runCatching { context.startActivity(mediaRepository.buildOpenWithUriIntent(it, entry.mimeType)) }
+                                    }
+                                }
+                            },
+                            onDelete = {
+                                scope.launch {
+                                    val deleted = withContext(Dispatchers.IO) { runCatching { entry.file.delete() }.getOrDefault(false) }
+                                    if (deleted) {
+                                        folderCountCache.remove(currentFsDir.absolutePath)
+                                        onMessage("Deleted ${entry.name}")
+                                        fsRefreshSeq++
+                                    } else {
+                                        onMessage("Could not delete ${entry.name}")
+                                    }
+                                }
                             }
+                        )
+                        if (idx < filteredFs.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
                         }
                     }
                 }
@@ -1096,11 +1210,27 @@ private fun AllFilesAccessBanner(onGrantClick: () -> Unit) {
     }
 }
 
+private data class FsEntrySnapshot(
+    val file: File,
+    val name: String,
+    val path: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+    val lastModified: Long,
+    val ext: String,
+    val mimeType: String
+)
+
+private fun formatCompactDate(millis: Long): String {
+    if (millis <= 0L) return ""
+    return java.text.SimpleDateFormat("M/d/yy", java.util.Locale.getDefault()).format(java.util.Date(millis))
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocalFsEntryRow(
-    file: File,
-    mimeType: String,
+    entry: FsEntrySnapshot,
+    childCount: Int?,
     thumbnailUri: Uri?,
     inSelection: Boolean,
     selected: Boolean,
@@ -1112,7 +1242,17 @@ private fun LocalFsEntryRow(
     onDelete: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val isDir = file.isDirectory
+    val isDir = entry.isDirectory
+    val dateLabel = remember(entry.lastModified) { formatCompactDate(entry.lastModified) }
+    val subtitleLeft = when {
+        !isDir -> FileTypeResolver.formatSize(entry.sizeBytes)
+        childCount == null -> "Folder"
+        childCount < 0 -> "Protected"
+        childCount == 0 -> "Empty"
+        childCount == 1 -> "1 item"
+        else -> "$childCount items"
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1121,7 +1261,7 @@ private fun LocalFsEntryRow(
                 else androidx.compose.ui.graphics.Color.Transparent
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!isDir && inSelection) {
@@ -1134,28 +1274,51 @@ private fun LocalFsEntryRow(
                 )
             }
         } else if (isDir) {
-            IosFolderGlyph("#007AFF", size = 40.dp)
+            IosFolderGlyph("#F59E0B", size = 40.dp)
         } else {
-            SmartFileIcon(file.name, mimeType, thumbnailUri = thumbnailUri, size = 42.dp)
+            SmartFileIcon(entry.name, entry.mimeType, thumbnailUri = thumbnailUri, size = 42.dp)
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                file.name,
+                entry.name,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                if (isDir) "Folder" else "${formatTimestamp(file.lastModified())} · ${FileTypeResolver.formatSize(file.length())}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    subtitleLeft,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (dateLabel.isNotEmpty() && (isDir || inSelection)) {
+                    Text(
+                        dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                }
+            }
         }
         if (!isDir && !inSelection) {
+            if (dateLabel.isNotEmpty()) {
+                Text(
+                    dateLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 2.dp)
+                )
+            }
             Box {
                 IconButton(onClick = { expanded = true }) {
                     Icon(Icons.Rounded.MoreVert, "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
