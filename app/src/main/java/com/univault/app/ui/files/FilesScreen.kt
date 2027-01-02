@@ -141,6 +141,7 @@ fun FilesScreen(
 
     val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
     var activeSourceTab by remember(initialFolderId) { mutableStateOf(if (initialFolderId != null) 1 else 0) }
+    var deviceInSubfolder by remember { mutableStateOf(false) }
     var currentFolderId by remember(initialFolderId) { mutableStateOf(initialFolderId) }
     var breadcrumbs by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
 
@@ -301,7 +302,7 @@ fun FilesScreen(
                         }
                     }
                 )
-            } else {
+            } else if (!(activeSourceTab == 0 && deviceInSubfolder)) {
                 TopAppBar(
                     title = {
                         Text(
@@ -406,7 +407,7 @@ fun FilesScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (!inSelectionMode) {
+            if (!inSelectionMode && !(activeSourceTab == 0 && deviceInSubfolder)) {
                 TabRow(
                     selectedTabIndex = activeSourceTab,
                     containerColor = MaterialTheme.colorScheme.surface
@@ -431,7 +432,8 @@ fun FilesScreen(
                     onOpenDeviceFile = onOpenDeviceFile,
                     onOpenPhotoCollection = onOpenPhotoCollection,
                     onImportUris = { uris -> onImportUris(uris, currentFolderId) },
-                    onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                    onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    onInSubfolderChanged = { deviceInSubfolder = it }
                 )
             } else {
             BreadcrumbBar(

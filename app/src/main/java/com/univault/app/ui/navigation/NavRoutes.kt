@@ -47,6 +47,8 @@ object NavRoutes {
     const val PHOTO_VIEWER = "photo_viewer"
     const val VIDEO_PLAYER = "video_player"
     const val URI_VIEWER = "uri_viewer?uri={uri}"
+    const val DEVICE_STORAGE = "device_storage?path={path}"
+    const val ARCHIVE_IMAGE_VIEWER = "archive_image_viewer"
     const val PRIVATE_VAULT = "private_vault"
     const val PRIVATE_VAULT_PHOTO = "private_vault_photo/{itemId}"
     const val PRIVATE_VAULT_VIDEO = "private_vault_video/{itemId}"
@@ -59,6 +61,9 @@ object NavRoutes {
     fun viewer(fileId: Long): String = "viewer/$fileId"
 
     fun uriViewer(uriString: String): String = "uri_viewer?uri=${Uri.encode(uriString)}"
+
+    fun deviceStorage(subPath: String? = null): String =
+        if (subPath.isNullOrBlank()) "device_storage" else "device_storage?path=${Uri.encode(subPath)}"
 
     fun privateVaultPhoto(itemId: String): String = "private_vault_photo/${Uri.encode(itemId)}"
 

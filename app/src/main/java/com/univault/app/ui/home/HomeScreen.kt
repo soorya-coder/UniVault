@@ -92,7 +92,8 @@ fun HomeScreen(
     onOpenPhotoViewer: () -> Unit,
     onOpenVideoPlayer: () -> Unit,
     onImportPicker: () -> Unit,
-    onOpenMore: () -> Unit = {}
+    onOpenMore: () -> Unit = {},
+    onOpenDeviceStorage: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val stats by repository.observeStorageStats().collectAsStateWithLifecycle(
@@ -350,7 +351,7 @@ fun HomeScreen(
                         iconTint = MaterialTheme.colorScheme.primary,
                         title = "On My Device",
                         subtitle = "${FileTypeResolver.formatSize(stats.totalAvailableBytes)} available",
-                        onClick = { onOpenFolder(null) }
+                        onClick = { onOpenDeviceStorage(null) }
                     )
                     IosInsetDivider(leadingInset = 62.dp)
                     IosChevronRow(
@@ -366,7 +367,7 @@ fun HomeScreen(
                         iconTint = UniVaultColors.BlueLight,
                         title = "Downloads",
                         trailingCount = if (downloadsCount > 0) "$downloadsCount" else null,
-                        onClick = { onOpenFolder(null) }
+                        onClick = { onOpenDeviceStorage("Download") }
                     )
                     IosInsetDivider(leadingInset = 62.dp)
                     IosChevronRow(
@@ -374,7 +375,7 @@ fun HomeScreen(
                         iconTint = UniVaultColors.Orange,
                         title = "Documents",
                         trailingCount = if (docsCount > 0) "$docsCount" else null,
-                        onClick = { onOpenFolder(null) }
+                        onClick = { onOpenDeviceStorage("Documents") }
                     )
                     IosInsetDivider(leadingInset = 62.dp)
                     IosChevronRow(

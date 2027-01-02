@@ -69,7 +69,8 @@ fun UnifiedViewerScreen(
     onBack: () -> Unit,
     onOpenFile: (Long) -> Unit,
     onOpenVideoPlayer: () -> Unit = {},
-    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null,
+    onOpenArchiveImageViewer: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -293,7 +294,8 @@ fun UnifiedViewerScreen(
                     searchQuery = searchQuery,
                     onOpenExtractedFile = onOpenFile,
                     onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                    onOpenPreviewUri = onOpenPreviewUri
+                    onOpenPreviewUri = onOpenPreviewUri,
+                    onOpenArchiveImageViewer = onOpenArchiveImageViewer
                 )
                 ViewerType.IMAGE -> ImageViewer(file = localFile)
                 ViewerType.MEDIA_INFO, ViewerType.UNSUPPORTED -> UnsupportedOrMediaViewer(

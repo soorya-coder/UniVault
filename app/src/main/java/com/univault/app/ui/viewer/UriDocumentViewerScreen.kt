@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
@@ -30,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.univault.app.data.archive.ArchivePreviewHolder
 import com.univault.app.data.archive.ArchiveService
 import com.univault.app.data.local.prefs.SettingsRepository
 import com.univault.app.data.local.prefs.UserSettings
@@ -66,25 +70,48 @@ fun UriDocumentViewerScreen(
     onBack: () -> Unit,
     onOpenVaultFile: (Long) -> Unit,
     onOpenExtractedFile: (Long) -> Unit = onOpenVaultFile,
-    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null,
+    onOpenArchiveImageViewer: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = UserSettings())
 
-    val uri = remember(uriString) { Uri.parse(uriString) }
-    val meta = remember(uriString) { vaultRepository.storage.queryUriMetadata(uri) }
+    var activeUriString by remember(uriString) { mutableStateOf(uriString) }
+    val siblingQueue = remember(uriString) { ArchivePreviewHolder.siblingQueue }
+    var siblingIndex by remember(uriString) { mutableIntStateOf(siblingQueue?.currentIndex ?: -1) }
+    val hasSiblings = siblingQueue != null && siblingQueue.items.size > 1 && siblingIndex in siblingQueue.items.indices
+
+    val uri = remember(activeUriString) { Uri.parse(activeUriString) }
+    val meta = remember(activeUriString) { vaultRepository.storage.queryUriMetadata(uri) }
     val ext = remember(meta.displayName) { FileTypeResolver.extractExtension(meta.displayName) }
     val viewerType = remember(ext, meta.mimeType) { FileTypeResolver.resolveViewerType(ext, meta.mimeType) }
 
-    var stagedFile by remember(uriString) { mutableStateOf<File?>(null) }
-    var stageError by remember(uriString) { mutableStateOf<String?>(null) }
+    var stagedFile by remember(activeUriString) { mutableStateOf<File?>(null) }
+    var stageError by remember(activeUriString) { mutableStateOf<String?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uriString) {
+    fun openSiblingAt(newIdx: Int) {
+        val q = siblingQueue ?: return
+        if (newIdx !in q.items.indices) return
+        scope.launch {
+            val target = q.items[newIdx]
+            val nextUri = target.uriProvider()
+            if (nextUri != null) {
+                siblingIndex = newIdx
+                stagedFile = null
+                stageError = null
+                activeUriString = nextUri.toString()
+            } else {
+                snackbarHostState.showSnackbar("Could not open ${target.displayName}")
+            }
+        }
+    }
+
+    LaunchedEffect(activeUriString) {
         if (viewerType != ViewerType.UNSUPPORTED && viewerType != ViewerType.MEDIA_INFO) {
             val temp = mediaRepository.stageTempFileFromUri(uri, meta.displayName)
             if (temp != null && temp.exists()) stagedFile = temp
@@ -100,7 +127,10 @@ fun UriDocumentViewerScreen(
                     Column {
                         Text(meta.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "DEVICE · ${ext.uppercase().ifEmpty { "FILE" }} · ${FileTypeResolver.formatSize(meta.sizeBytes)}",
+                            buildString {
+                                if (hasSiblings) append("${siblingIndex + 1}/${siblingQueue!!.items.size} · ")
+                                append("${ext.uppercase().ifEmpty { "FILE" }} · ${FileTypeResolver.formatSize(meta.sizeBytes)}")
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -110,6 +140,20 @@ fun UriDocumentViewerScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 },
                 actions = {
+                    if (hasSiblings && viewerType != ViewerType.ARCHIVE) {
+                        IconButton(
+                            enabled = siblingIndex > 0,
+                            onClick = { openSiblingAt(siblingIndex - 1) }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous file")
+                        }
+                        IconButton(
+                            enabled = siblingIndex < siblingQueue!!.items.lastIndex,
+                            onClick = { openSiblingAt(siblingIndex + 1) }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next file")
+                        }
+                    }
                     IconButton(onClick = { showSearch = !showSearch; if (!showSearch) searchQuery = "" }) {
                         Icon(if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search, "Search")
                     }
@@ -218,7 +262,8 @@ fun UriDocumentViewerScreen(
                             searchQuery = searchQuery,
                             onOpenExtractedFile = onOpenExtractedFile,
                             onMessage = { m -> scope.launch { snackbarHostState.showSnackbar(m) } },
-                            onOpenPreviewUri = onOpenPreviewUri
+                            onOpenPreviewUri = onOpenPreviewUri,
+                            onOpenArchiveImageViewer = onOpenArchiveImageViewer
                         )
                         ViewerType.IMAGE -> ImageViewer(file)
                         else -> CodeTextViewer(

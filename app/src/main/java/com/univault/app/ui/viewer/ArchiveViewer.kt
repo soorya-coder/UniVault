@@ -51,8 +51,12 @@ import androidx.compose.ui.unit.dp
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.univault.app.data.archive.ArchiveImageQueue
+import com.univault.app.data.archive.ArchivePreviewHolder
 import com.univault.app.data.archive.ArchiveService
 import com.univault.app.data.archive.SafArchiveExporter
+import com.univault.app.data.archive.SiblingFileQueue
+import com.univault.app.data.archive.SiblingFileRef
 import com.univault.app.data.repository.VaultRepository
 import com.univault.app.data.worker.ExtractArchiveWorker
 import com.univault.app.domain.model.ArchiveEntryItem
@@ -141,7 +145,8 @@ fun ArchiveViewer(
     searchQuery: String,
     onOpenExtractedFile: (Long) -> Unit,
     onMessage: (String) -> Unit,
-    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null,
+    onOpenArchiveImageViewer: (() -> Unit)? = null
 ) {
     ArchiveViewerContent(
         archiveFile = remember(fileItem.storagePath) { File(fileItem.storagePath) },
@@ -153,7 +158,8 @@ fun ArchiveViewer(
         searchQuery = searchQuery,
         onOpenExtractedFile = onOpenExtractedFile,
         onMessage = onMessage,
-        onOpenPreviewUri = onOpenPreviewUri
+        onOpenPreviewUri = onOpenPreviewUri,
+        onOpenArchiveImageViewer = onOpenArchiveImageViewer
     )
 }
 
@@ -168,7 +174,8 @@ fun ArchiveViewerContent(
     searchQuery: String,
     onOpenExtractedFile: (Long) -> Unit,
     onMessage: (String) -> Unit,
-    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null,
+    onOpenArchiveImageViewer: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -495,6 +502,25 @@ fun ArchiveViewerContent(
                                     if (entry.isEncrypted) {
                                         onMessage("Encrypted archive entry is not supported for direct preview")
                                     } else {
+                                        val imgCb = onOpenArchiveImageViewer
+                                        val isImage = FileTypeResolver.extractExtension(entry.name) in FileTypeResolver.imageExtensions
+                                        if (isImage && imgCb != null) {
+                                            val siblingImages = visibleRows.mapNotNull { r ->
+                                                val e = r.entry ?: return@mapNotNull null
+                                                if (!r.isDirectory && !e.isEncrypted && FileTypeResolver.extractExtension(e.name) in FileTypeResolver.imageExtensions) e else null
+                                            }
+                                            val hitIdx = siblingImages.indexOfFirst { it.path == entry.path }.coerceAtLeast(0)
+                                            ArchivePreviewHolder.imageQueue = ArchiveImageQueue(
+                                                archiveFile = archiveFile,
+                                                archiveName = archiveName,
+                                                password = password,
+                                                entries = siblingImages.ifEmpty { listOf(entry) },
+                                                initialIndex = hitIdx
+                                            )
+                                            imgCb()
+                                            return@clickable
+                                        }
+
                                         scope.launch {
                                             isBusy = true
                                             statusText = "Opening ${entry.name}..."
@@ -505,6 +531,36 @@ fun ArchiveViewerContent(
                                                 archiveService.extractEntry(archiveFile, entry.path, previewDir, password)
                                                     .onSuccess { extracted ->
                                                         runCatching {
+                                                            val siblingEntries = visibleRows.mapNotNull { r ->
+                                                                val e = r.entry ?: return@mapNotNull null
+                                                                val eExt = FileTypeResolver.extractExtension(e.name)
+                                                                if (!r.isDirectory && !e.isEncrypted &&
+                                                                    eExt !in FileTypeResolver.imageExtensions &&
+                                                                    eExt !in FileTypeResolver.videoExtensions &&
+                                                                    eExt !in FileTypeResolver.audioExtensions
+                                                                ) e else null
+                                                            }
+                                                            val sibIdx = siblingEntries.indexOfFirst { it.path == entry.path }
+                                                            if (sibIdx >= 0 && siblingEntries.size > 1) {
+                                                                ArchivePreviewHolder.siblingQueue = SiblingFileQueue(
+                                                                    items = siblingEntries.map { sib ->
+                                                                        SiblingFileRef(
+                                                                            displayName = sib.name,
+                                                                            mimeType = FileTypeResolver.resolveMimeType(sib.name),
+                                                                            uriProvider = {
+                                                                                val sk = "${Integer.toHexString(archiveFile.absolutePath.hashCode())}_${Integer.toHexString(sib.path.hashCode())}"
+                                                                                val sDir = File(repository.storage.previewCacheDir, "apv_$sk")
+                                                                                archiveService.extractEntry(archiveFile, sib.path, sDir, password)
+                                                                                    .getOrNull()
+                                                                                    ?.let { f -> runCatching { repository.storage.getShareableUri(f) }.getOrNull() }
+                                                                            }
+                                                                        )
+                                                                    },
+                                                                    currentIndex = sibIdx
+                                                                )
+                                                            } else {
+                                                                ArchivePreviewHolder.clearSiblingQueue()
+                                                            }
                                                             val uri = repository.storage.getShareableUri(extracted)
                                                             val mime = FileTypeResolver.resolveMimeType(entry.name)
                                                             previewCb(uri.toString(), mime, entry.name)

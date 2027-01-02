@@ -60,6 +60,7 @@ import com.univault.app.domain.util.FileTypeResolver
 import com.univault.app.ui.categories.CategoriesScreen
 import com.univault.app.ui.categories.CategoryDetailScreen
 import com.univault.app.ui.favorites.FavoritesScreen
+import com.univault.app.ui.files.DeviceExplorerPane
 import com.univault.app.ui.files.FilesScreen
 import com.univault.app.ui.home.HomeScreen
 import com.univault.app.ui.importshare.ImportScreen
@@ -81,6 +82,7 @@ import com.univault.app.ui.trash.TrashScreen
 import com.univault.app.ui.video.FloatingPopupVideoOverlay
 import com.univault.app.ui.video.VideoPlayerScreen
 import com.univault.app.ui.video.VideosScreen
+import com.univault.app.ui.viewer.ArchiveImageViewerScreen
 import com.univault.app.ui.viewer.UnifiedViewerScreen
 import com.univault.app.ui.viewer.UriDocumentViewerScreen
 import kotlinx.coroutines.Dispatchers
@@ -342,7 +344,8 @@ private fun UniVaultRoot(
     )
     val showMiniPlayer = !isPrivateVaultRoute &&
         currentRoute != NavRoutes.MUSIC_PLAYER &&
-        currentRoute != NavRoutes.VIDEO_PLAYER
+        currentRoute != NavRoutes.VIDEO_PLAYER &&
+        currentRoute != NavRoutes.ARCHIVE_IMAGE_VIEWER
 
     fun openDeviceUriSmart(
         uriString: String,
@@ -513,7 +516,8 @@ private fun UniVaultRoot(
                             importTargetFolderForPicker = settings.defaultImportFolderId
                             safPickerLauncher.launch(arrayOf("*/*"))
                         },
-                        onOpenMore = { navController.navigate(NavRoutes.MORE) }
+                        onOpenMore = { navController.navigate(NavRoutes.MORE) },
+                        onOpenDeviceStorage = { subPath -> navController.navigate(NavRoutes.deviceStorage(subPath)) }
                     )
                 }
 
@@ -691,6 +695,9 @@ private fun UniVaultRoot(
                     onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) },
                     onOpenPreviewUri = { uri, mime, name ->
                         openDeviceUriSmart(uri, mime, name, singleTop = false)
+                    },
+                    onOpenArchiveImageViewer = {
+                        navController.navigate(NavRoutes.ARCHIVE_IMAGE_VIEWER)
                     }
                 )
             }
@@ -732,8 +739,50 @@ private fun UniVaultRoot(
                         },
                         onOpenPreviewUri = { uri, mime, name ->
                             openDeviceUriSmart(uri, mime, name, singleTop = false)
+                        },
+                        onOpenArchiveImageViewer = {
+                            navController.navigate(NavRoutes.ARCHIVE_IMAGE_VIEWER)
                         }
                     )
+                }
+
+                composable(NavRoutes.ARCHIVE_IMAGE_VIEWER) {
+                    ArchiveImageViewerScreen(
+                        archiveService = container.archiveService,
+                        repository = container.repository,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = NavRoutes.DEVICE_STORAGE,
+                    arguments = listOf(navArgument("path") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                        nullable = true
+                    })
+                ) { entry ->
+                    val subPath = entry.arguments?.getString("path").orEmpty()
+                    val storageSnack = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
+                    val storageScope = androidx.compose.runtime.rememberCoroutineScope()
+                    Scaffold(
+                        snackbarHost = { androidx.compose.material3.SnackbarHost(storageSnack) },
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                    ) { p ->
+                        Box(modifier = Modifier.fillMaxSize().padding(p)) {
+                            DeviceExplorerPane(
+                                mediaRepository = container.mediaRepository,
+                                safRepository = container.safRepository,
+                                onOpenDeviceFile = { uri, mime, name -> openDeviceUriSmart(uri, mime, name) },
+                                onOpenPhotoCollection = { navController.navigate(NavRoutes.PHOTO_VIEWER) },
+                                onImportUris = { uris -> onStageSafImports(uris, settings.defaultImportFolderId) },
+                                onMessage = { msg -> storageScope.launch { storageSnack.showSnackbar(msg) } },
+                                initialFsPath = subPath,
+                                onExitStandalone = { navController.popBackStack() }
+                            )
+                        }
+                    }
                 }
 
                 composable(NavRoutes.PRIVATE_VAULT) {
