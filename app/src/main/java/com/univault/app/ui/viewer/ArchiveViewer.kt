@@ -140,7 +140,8 @@ fun ArchiveViewer(
     repository: VaultRepository,
     searchQuery: String,
     onOpenExtractedFile: (Long) -> Unit,
-    onMessage: (String) -> Unit
+    onMessage: (String) -> Unit,
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
 ) {
     ArchiveViewerContent(
         archiveFile = remember(fileItem.storagePath) { File(fileItem.storagePath) },
@@ -151,7 +152,8 @@ fun ArchiveViewer(
         vaultArchiveFileId = fileItem.id,
         searchQuery = searchQuery,
         onOpenExtractedFile = onOpenExtractedFile,
-        onMessage = onMessage
+        onMessage = onMessage,
+        onOpenPreviewUri = onOpenPreviewUri
     )
 }
 
@@ -165,7 +167,8 @@ fun ArchiveViewerContent(
     vaultArchiveFileId: Long?,
     searchQuery: String,
     onOpenExtractedFile: (Long) -> Unit,
-    onMessage: (String) -> Unit
+    onMessage: (String) -> Unit,
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -495,22 +498,39 @@ fun ArchiveViewerContent(
                                         scope.launch {
                                             isBusy = true
                                             statusText = "Opening ${entry.name}..."
-                                            val tempDir = File(repository.storage.previewCacheDir, "inner_${UUID.randomUUID()}")
-                                            archiveService.extractEntry(archiveFile, entry.path, tempDir, password)
-                                                .onSuccess { extracted ->
-                                                    repository.importLocalFile(
-                                                        source = extracted,
-                                                        desiredName = entry.name,
-                                                        folderId = targetFolderId,
-                                                        sourceApp = "Extracted from $archiveName"
-                                                    ).onSuccess { imported ->
-                                                        onOpenExtractedFile(imported.id)
-                                                    }.onFailure { err ->
-                                                        onMessage(err.message ?: "Could not open entry")
+                                            val previewCb = onOpenPreviewUri
+                                            if (previewCb != null) {
+                                                val cacheKey = "${Integer.toHexString(archiveFile.absolutePath.hashCode())}_${Integer.toHexString(entry.path.hashCode())}"
+                                                val previewDir = File(repository.storage.previewCacheDir, "apv_$cacheKey")
+                                                archiveService.extractEntry(archiveFile, entry.path, previewDir, password)
+                                                    .onSuccess { extracted ->
+                                                        runCatching {
+                                                            val uri = repository.storage.getShareableUri(extracted)
+                                                            val mime = FileTypeResolver.resolveMimeType(entry.name)
+                                                            previewCb(uri.toString(), mime, entry.name)
+                                                        }.onFailure { err ->
+                                                            onMessage(err.message ?: "Could not preview ${entry.name}")
+                                                        }
                                                     }
-                                                }
-                                                .onFailure { onMessage(it.message ?: "Could not extract entry") }
-                                            runCatching { tempDir.deleteRecursively() }
+                                                    .onFailure { onMessage(it.message ?: "Could not extract entry") }
+                                            } else {
+                                                val tempDir = File(repository.storage.previewCacheDir, "inner_${UUID.randomUUID()}")
+                                                archiveService.extractEntry(archiveFile, entry.path, tempDir, password)
+                                                    .onSuccess { extracted ->
+                                                        repository.importLocalFile(
+                                                            source = extracted,
+                                                            desiredName = entry.name,
+                                                            folderId = targetFolderId,
+                                                            sourceApp = "Extracted from $archiveName"
+                                                        ).onSuccess { imported ->
+                                                            onOpenExtractedFile(imported.id)
+                                                        }.onFailure { err ->
+                                                            onMessage(err.message ?: "Could not open entry")
+                                                        }
+                                                    }
+                                                    .onFailure { onMessage(it.message ?: "Could not extract entry") }
+                                                runCatching { tempDir.deleteRecursively() }
+                                            }
                                             statusText = null
                                             isBusy = false
                                         }

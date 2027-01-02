@@ -348,14 +348,15 @@ private fun UniVaultRoot(
         uriString: String,
         mimeType: String,
         displayName: String,
-        popUpFromImport: Boolean = false
+        popUpFromImport: Boolean = false,
+        singleTop: Boolean = true
     ) {
         val ext = FileTypeResolver.extractExtension(displayName)
         val navOptions: androidx.navigation.NavOptionsBuilder.() -> Unit = {
             if (popUpFromImport) {
                 popUpTo(NavRoutes.IMPORT) { inclusive = true }
             }
-            launchSingleTop = true
+            launchSingleTop = singleTop
         }
         when {
             mimeType.startsWith("video/") || ext in FileTypeResolver.videoExtensions -> {
@@ -687,7 +688,10 @@ private fun UniVaultRoot(
                     archiveService = container.archiveService,
                     onBack = { navController.popBackStack() },
                     onOpenFile = { id -> navController.navigate(NavRoutes.viewer(id)) },
-                    onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) }
+                    onOpenVideoPlayer = { navController.navigate(NavRoutes.VIDEO_PLAYER) },
+                    onOpenPreviewUri = { uri, mime, name ->
+                        openDeviceUriSmart(uri, mime, name, singleTop = false)
+                    }
                 )
             }
 
@@ -725,6 +729,9 @@ private fun UniVaultRoot(
                         },
                         onOpenExtractedFile = { id ->
                             navController.navigate(NavRoutes.viewer(id))
+                        },
+                        onOpenPreviewUri = { uri, mime, name ->
+                            openDeviceUriSmart(uri, mime, name, singleTop = false)
                         }
                     )
                 }

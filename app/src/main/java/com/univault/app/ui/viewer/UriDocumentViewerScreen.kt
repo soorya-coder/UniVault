@@ -65,7 +65,8 @@ fun UriDocumentViewerScreen(
     archiveService: ArchiveService,
     onBack: () -> Unit,
     onOpenVaultFile: (Long) -> Unit,
-    onOpenExtractedFile: (Long) -> Unit = onOpenVaultFile
+    onOpenExtractedFile: (Long) -> Unit = onOpenVaultFile,
+    onOpenPreviewUri: ((uriString: String, mimeType: String, displayName: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -216,7 +217,8 @@ fun UriDocumentViewerScreen(
                             vaultArchiveFileId = null,
                             searchQuery = searchQuery,
                             onOpenExtractedFile = onOpenExtractedFile,
-                            onMessage = { m -> scope.launch { snackbarHostState.showSnackbar(m) } }
+                            onMessage = { m -> scope.launch { snackbarHostState.showSnackbar(m) } },
+                            onOpenPreviewUri = onOpenPreviewUri
                         )
                         ViewerType.IMAGE -> ImageViewer(file)
                         else -> CodeTextViewer(
