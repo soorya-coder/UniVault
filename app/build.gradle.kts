@@ -14,8 +14,8 @@ android {
         applicationId = "com.univault.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
-        versionName = "3.6.1"
+        versionCode = 16
+        versionName = "3.6.2"
 
         vectorDrawables {
             useSupportLibrary = true

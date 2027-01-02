@@ -59,10 +59,24 @@ object FileTypeResolver {
             mimeType?.startsWith("video/") == true -> FileCategory.VIDEOS
             mimeType?.startsWith("audio/") == true -> FileCategory.AUDIO
             mimeType == "application/pdf" -> FileCategory.PDFS
+            mimeType in archiveMimeTypes -> FileCategory.ARCHIVES
             mimeType?.startsWith("text/") == true -> FileCategory.DOCUMENTS
             else -> FileCategory.OTHER
         }
     }
+
+    val archiveMimeTypes = setOf(
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-rar-compressed",
+        "application/vnd.rar",
+        "application/x-7z-compressed",
+        "application/x-tar",
+        "application/gzip",
+        "application/x-gzip",
+        "application/x-bzip2",
+        "application/x-xz"
+    )
 
     fun resolveViewerType(extension: String, mimeType: String? = null): ViewerType {
         val ext = extension.lowercase(Locale.ROOT)
@@ -77,7 +91,7 @@ object FileTypeResolver {
             ext == "xlsx" || ext == "xls" -> ViewerType.XLSX
             ext == "pptx" || ext == "ppt" -> ViewerType.PPTX
             ext == "rtf" -> ViewerType.RTF
-            ext in archiveExtensions -> ViewerType.ARCHIVE
+            ext in archiveExtensions || mimeType in archiveMimeTypes -> ViewerType.ARCHIVE
             ext in imageExtensions || mimeType?.startsWith("image/") == true -> ViewerType.IMAGE
             ext in videoExtensions || ext in audioExtensions ||
                 mimeType?.startsWith("video/") == true || mimeType?.startsWith("audio/") == true -> ViewerType.MEDIA_INFO

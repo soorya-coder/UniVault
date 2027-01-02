@@ -39,13 +39,30 @@ class ArchiveService {
 
     private fun detectFormat(file: File): String {
         val name = file.name.lowercase(Locale.ROOT)
-        return when {
+        val byName = when {
             name.endsWith(".tar.gz") || name.endsWith(".tgz") -> "tgz"
             name.endsWith(".zip") -> "zip"
             name.endsWith(".7z") -> "7z"
             name.endsWith(".tar") -> "tar"
             name.endsWith(".gz") -> "gz"
             name.endsWith(".rar") -> "rar"
+            else -> ""
+        }
+        if (byName.isNotEmpty()) return byName
+        // Fallback: inspect magic bytes when content URI omitted an extension
+        val header = ByteArray(8)
+        val read = runCatching {
+            FileInputStream(file).use { it.read(header) }
+        }.getOrDefault(0)
+        return when {
+            read >= 4 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+                (header[2] == 0x03.toByte() || header[2] == 0x05.toByte() || header[2] == 0x07.toByte()) -> "zip"
+            read >= 6 && header[0] == 0x37.toByte() && header[1] == 0x7A.toByte() &&
+                header[2] == 0xBC.toByte() && header[3] == 0xAF.toByte() &&
+                header[4] == 0x27.toByte() && header[5] == 0x1C.toByte() -> "7z"
+            read >= 4 && header[0] == 0x52.toByte() && header[1] == 0x61.toByte() &&
+                header[2] == 0x72.toByte() && header[3] == 0x21.toByte() -> "rar"
+            read >= 2 && header[0] == 0x1F.toByte() && header[1] == 0x8B.toByte() -> "gz"
             else -> FileTypeResolver.extractExtension(file.name)
         }
     }

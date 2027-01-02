@@ -716,6 +716,7 @@ private fun UniVaultRoot(
                         mediaRepository = container.mediaRepository,
                         vaultRepository = container.repository,
                         settingsRepository = container.settingsRepository,
+                        archiveService = container.archiveService,
                         onBack = { navController.popBackStack() },
                         onOpenVaultFile = { id ->
                             navController.navigate(NavRoutes.viewer(id)) {

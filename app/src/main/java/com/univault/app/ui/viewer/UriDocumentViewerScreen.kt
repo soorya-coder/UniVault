@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.univault.app.data.archive.ArchiveService
 import com.univault.app.data.local.prefs.SettingsRepository
 import com.univault.app.data.local.prefs.UserSettings
 import com.univault.app.data.media.MediaRepository
@@ -61,6 +62,7 @@ fun UriDocumentViewerScreen(
     mediaRepository: MediaRepository,
     vaultRepository: VaultRepository,
     settingsRepository: SettingsRepository,
+    archiveService: ArchiveService,
     onBack: () -> Unit,
     onOpenVaultFile: (Long) -> Unit
 ) {
@@ -204,6 +206,17 @@ fun UriDocumentViewerScreen(
                         ViewerType.NOTEBOOK -> NotebookViewer(file = file, searchQuery = searchQuery)
                         ViewerType.JSON -> JsonPrettyViewer(file, searchQuery, settings.showLineNumbers, settings.codeFontSizeSp)
                         ViewerType.LOG -> LogFileViewer(file, searchQuery)
+                        ViewerType.ARCHIVE -> ArchiveViewerContent(
+                            archiveFile = file,
+                            archiveName = meta.displayName,
+                            archiveService = archiveService,
+                            repository = vaultRepository,
+                            targetFolderId = null,
+                            vaultArchiveFileId = null,
+                            searchQuery = searchQuery,
+                            onOpenExtractedFile = onOpenVaultFile,
+                            onMessage = { m -> scope.launch { snackbarHostState.showSnackbar(m) } }
+                        )
                         ViewerType.IMAGE -> ImageViewer(file)
                         else -> CodeTextViewer(
                             file = file,
